@@ -9,6 +9,7 @@ from getthatvid.core.jobspec import (
     AudioOutput,
     ClipRange,
     CodecChoice,
+    Container,
     DownloadMode,
     JobSpec,
 )
@@ -122,3 +123,9 @@ def test_json_round_trip():
 def test_from_dict_ignores_unknown_keys():
     data = JobSpec(video_id=V, title="t").to_dict() | {"future_field": 1}
     assert JobSpec.from_dict(data) == JobSpec(video_id=V, title="t")
+
+
+def test_h264_in_webm_is_a_problem(info, options):
+    spec = JobSpec.for_video(info, codec=CodecChoice.H264, container=Container.WEBM)
+    assert any("WebM" in p for p in spec.problems(options))
+    assert spec.with_changes(codec=CodecChoice.VP9).problems(options) == []

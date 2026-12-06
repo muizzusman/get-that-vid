@@ -172,6 +172,8 @@ class JobSpec:
                 found.append(f"Aspect ratio {self.aspect} isn't available")
         if self.mode is not DownloadMode.VIDEO_ONLY and not options.audio_formats:
             found.append("This video has no audio streams")
+        if self.container is Container.WEBM and self.codec in (CodecChoice.H264, CodecChoice.HEVC):
+            found.append(f"{self.codec.value.upper()} can't go in a WebM file; pick MP4 or MKV")
         if self.subtitles and self.embed_subtitles and self.mode is DownloadMode.AUDIO_ONLY:
             found.append("Subtitles can't be embedded in an audio-only file")
         return found
