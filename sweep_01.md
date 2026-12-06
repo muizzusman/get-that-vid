@@ -153,7 +153,7 @@ get-that-vid/
 
 - **M0.1 Initialise the repo and clean up** · S · *Fixes F22*
   - Files: `.gitignore`, `LICENSE` (GPL-3.0), move `app.py` to `legacy/app_tk.py` (reference only), delete `files.zip` and `__pycache__/`.
-  - Do: `git init`, set `main` as the default branch, make the first commit, then create the **public** repo `muizzusman/get-that-vid` with `gh repo create` and push (D20). Turn on branch protection for `main` (CI must pass).
+  - Do: `git init`, set `main` as the default branch, make the first commit, then create the **public** repo `muizzusman/get-that-vid` with `gh repo create` and push (D20). Add a `protect-main` ruleset that blocks force-pushes and deletion of `main`. The "CI must pass" rule is added in M0.4, once a CI check exists.
   - Done when: `git status` is clean and the repo is pushed.
 - **M0.2 Project skeleton** · S · *Depends M0.1*
   - Files: `pyproject.toml`, the `src/getthatvid/` package, `__main__.py`.
@@ -165,7 +165,7 @@ get-that-vid/
 - **M0.4 CI** · S · *Depends M0.2*
   - Files: `.github/workflows/ci.yml`.
   - Do: on `windows-latest` with Python 3.14, run ruff and then pytest (unit tests only), with pip caching.
-  - Done when: the CI badge is green on a PR.
+  - Done when: the CI badge is green on a PR, and the `protect-main` ruleset requires the CI check to pass.
 
 ### M1 — Core engine (no UI)
 **Goal:** everything that decides *what* to download and *how* is correct, tested and has no Qt. **Exit:** ≥90% line coverage on `core/` (excluding the worker); every audit finding marked → M1 has a test that would catch it coming back.
@@ -296,7 +296,7 @@ get-that-vid/
 
 | ID | Task | Size | Status |
 |---|---|---|---|
-| M0.1 | Repo init and cleanup | S | ☐ |
+| M0.1 | Repo init and cleanup | S | ☑ 2026-12-06 |
 | M0.2 | Project skeleton | S | ☐ |
 | M0.3 | Dependencies and environment | S | ☐ |
 | M0.4 | CI | S | ☐ |
