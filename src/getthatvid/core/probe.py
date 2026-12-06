@@ -103,7 +103,7 @@ def probe_video(url: YouTubeUrl | str, base_opts: dict[str, Any] | None = None) 
 
     if not isinstance(info, dict) or info.get("_type") == "playlist" or not info.get("id"):
         raise ProbeError("YouTube returned something other than a single video")
-    return VideoInfo.from_info(info, source_url)
+    return VideoInfo.from_info(info, source_url, is_short_hint=parsed.is_short)
 
 
 # --------------------------------------------------------------------------- #
