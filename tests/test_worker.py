@@ -122,7 +122,8 @@ def test_bad_job_file_is_an_error_event(tmp_path):
         events = list(w.events())
         code = w.wait(30)
     assert code == 2
-    assert events[-1]["event"] == "error" and events[-1]["error"]["code"] == "BAD_JOB"
+    assert events[-1]["event"] == "error"
+    assert "job file" in events[-1]["error"]["message"]
 
 
 # --- killing the process tree --------------------------------------------------------
@@ -340,6 +341,7 @@ def test_download_error_is_reported(server, media, tmp_path):
     assert code == 1
     assert events[-1]["event"] == "error"
     assert "404" in events[-1]["error"]["message"]
+    assert events[-1]["error"]["title"]  # plain-language ErrorInfo (M1.10)
 
 
 @needs_ffmpeg

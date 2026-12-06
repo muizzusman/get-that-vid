@@ -8,7 +8,8 @@ JSON lines from its stdout::
      "bytes": 1234567, "total": 3000000, "speed": 2.1e6, "eta": 1}
     {"event": "log", "level": "warning", "message": "..."}
     {"event": "done", "files": ["C:\\\\Users\\\\...\\\\Title [id].mp4"]}
-    {"event": "error", "error": {"code": "UNKNOWN", "message": "...", "detail": "..."}}
+    {"event": "error", "error": {"code": "PRIVATE", "title": "...", "explanation": "...",
+                                 "action": "use_cookies", "retryable": false, ...}}
 
 Cancelling or pausing = killing the process (worker_client.py kills its whole
 process tree, ffmpeg included). yt-dlp keeps ``.part`` files and resumes them
@@ -297,7 +298,7 @@ def run_job(job: WorkerJob, events: EventWriter) -> int:
 
     files = _final_files(result or {})
     if not files:
-        events.emit("error", error={"code": "UNKNOWN", "message": "No file was produced"})
+        events.emit("error", error=error_info(RuntimeError("No file was produced")))
         return EXIT_ERROR
     events.progress(Phase.DONE, force=True, pct=100.0)
     events.emit("done", files=files)
@@ -305,15 +306,11 @@ def run_job(job: WorkerJob, events: EventWriter) -> int:
 
 
 def error_info(exc: BaseException) -> dict[str, Any]:
-    """The ``error`` event payload. M1.10 maps the message to a specific code."""
-    from getthatvid.core.probe import clean_message
+    """The ``error`` event payload: errors.ErrorInfo plus the exception type."""
+    from getthatvid.core.errors import classify
 
-    return {
-        "code": "UNKNOWN",
-        "message": clean_message(exc),
-        "type": type(exc).__name__,
-        "detail": "".join(traceback.format_exception(exc))[-4000:],
-    }
+    detail = "".join(traceback.format_exception(exc))[-4000:]
+    return classify(exc, detail=detail).to_dict() | {"type": type(exc).__name__}
 
 
 # --- process entry -----------------------------------------------------------------
@@ -346,7 +343,7 @@ def main(job_path: str, *, watch_stdin: bool = True) -> int:
     try:
         job = WorkerJob.read(Path(job_path))
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        events.emit("error", error={"code": "BAD_JOB", "message": f"Can't read job: {exc}"})
+        events.emit("error", error=error_info(ValueError(f"Can't read the job file: {exc}")))
         return EXIT_BAD_JOB
 
     if watch_stdin and sys.stdin is not None:
