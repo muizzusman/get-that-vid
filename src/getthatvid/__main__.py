@@ -16,6 +16,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="getthatvid", description=APP_NAME)
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     parser.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="print versions and the paths of ffmpeg, ffprobe and Deno, then exit",
+    )
+    parser.add_argument(
         "url", nargs="?", help="optional YouTube link to open on start (wired up in M3.1)"
     )
     return parser
@@ -23,6 +28,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.diagnose:
+        from getthatvid.diagnose import run
+
+        return run()
 
     from getthatvid.app import run_gui  # lazy: keeps Qt out of non-GUI paths
 

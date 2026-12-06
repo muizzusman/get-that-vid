@@ -179,6 +179,7 @@ get-that-vid/
 - **M1.2 Locating binaries** · S · *Fixes F01*
   - Do: find `ffmpeg.exe`, `ffprobe.exe` and `deno.exe` in this order: the bundled `bin/` folder, then a dev override setting, then PATH. Read their versions. Always pass `ffmpeg_location` and `js_runtimes={"deno": {"path": …}}` to yt-dlp.
   - Done when: a unit test with fake folders checks the lookup order, and `getthatvid --diagnose` prints all three versions.
+  - Result (2026-12-06): `core/binaries.py`, `diagnose.py`, new `binaries_dir` setting, 29 new tests. **Order changed to: override setting → bundled `bin\` → PATH**, because an override is an explicit choice and should win. ffprobe is taken from ffmpeg's folder when present (yt-dlp looks there). Deno older than 2.3.0 is reported as a problem and not given to yt-dlp (yt-dlp's minimum). `--diagnose` exits 1 when something is missing.
 - **M1.3 URL handling and metadata fetch** · M · *Fixes F07, D1, D3*
   - Do: `urls.py` recognises watch, youtu.be, Shorts, live, embed, playlist and channel/@handle URLs. It removes tracking parameters, and for a `watch?v=…&list=…` link asks the UI "this video or the whole playlist?". `probe.py` does a single-video fetch, or a playlist/channel fetch with `extract_flat="in_playlist"` (fast) that pages through results lazily. It returns typed models and runs in a worker thread with a timeout.
   - Done when: a URL table test with about 25 cases passes; a 500-video playlist lists in under 5 seconds (integration test, marked `network`).
@@ -270,6 +271,7 @@ get-that-vid/
 **Goal:** one installer that works on a clean Windows 10/11 PC. **Exit:** on a fresh VM, install, download a 4K video with audio and subtitles, uninstall, and nothing is left behind except user data if the user chose to keep it.
 
 - **M6.1 PyInstaller one-folder build** · M · *Fixes F21* · a `.spec` file, Qt plugins trimmed to only what's used, version info resource, icon, and the `--worker` mode tested from the frozen exe.
+  - A windowed (no-console) exe has `sys.stdout = None`, so `--diagnose` must attach to the parent console (`AttachConsole(ATTACH_PARENT_PROCESS)`) or fall back to writing `logs\diagnose.txt`. The GUI's "Copy diagnostics" (M3.9) reuses `diagnose.collect()`.
 - **M6.2 Bundle ffmpeg and Deno** · M · *Fixes F01*
   - Do: `packaging/fetch_binaries.py` downloads pinned **GPL** ffmpeg (BtbN or gyan build) and Deno releases, checks their SHA-256 and puts them in `bin/`. Ship `third_party/` licence texts and a written offer for the ffmpeg source (a GPL requirement).
 - **M6.3 Installer (Inno Setup)** · M
@@ -305,7 +307,7 @@ get-that-vid/
 | M0.3 | Dependencies and environment | S | ☑ 2026-12-06 |
 | M0.4 | CI | S | ☑ 2026-12-06 |
 | M1.1 | Paths and settings | S | ☑ 2026-12-06 |
-| M1.2 | Locating binaries | S | ☐ |
+| M1.2 | Locating binaries | S | ☑ 2026-12-06 |
 | M1.3 | URL handling and metadata fetch | M | ☐ |
 | M1.4 | Models and option lists | M | ☐ |
 | M1.5 | Format selector | M | ☐ |
