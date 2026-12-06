@@ -183,6 +183,10 @@ get-that-vid/
 - **M1.3 URL handling and metadata fetch** · M · *Fixes F07, D1, D3*
   - Do: `urls.py` recognises watch, youtu.be, Shorts, live, embed, playlist and channel/@handle URLs. It removes tracking parameters, and for a `watch?v=…&list=…` link asks the UI "this video or the whole playlist?". `probe.py` does a single-video fetch, or a playlist/channel fetch with `extract_flat="in_playlist"` (fast) that pages through results lazily. It returns typed models and runs in a worker thread with a timeout.
   - Done when: a URL table test with about 25 cases passes; a 500-video playlist lists in under 5 seconds (integration test, marked `network`).
+  - Result (2026-12-06): `core/urls.py`, `core/probe.py`, and the first part of `core/models.py` (`VideoInfo`, `PlaylistHeader`, `PlaylistEntry`). 33-case URL table plus 13 rejection cases; 77 new tests. Real runs: a 4K video probe returns 2160p formats, and 500 entries of a playlist list in **~3.8 s** (first entry after ~1.6 s).
+    - Network tests are skipped unless you run `pytest --network`.
+    - Channel tabs (`@handle/videos`) page 30 at a time, so 500 entries take ~8 s; the picker (M3.4) shows entries as they arrive. Possible later speed-up: list the channel's `UULF…` (videos), `UUSH…` (Shorts) or `UULV…` (live) playlist instead, which pages 100 at a time.
+    - Mixes (`list=RD…`) and private lists (`WL`, `LL`) are flagged for the UI (`is_mix`, `needs_sign_in`); `list_playlist(limit=…)` caps endless Mixes.
 - **M1.4 Models and building the option lists** · M · *Fixes F02, F11, F15*
   - Do: `VideoInfo` keeps its `id` and the URL it came from. A `JobSpec` stores the **video ID** (not the URL box text), so a stale fetch can't happen.
   - Audio tracks are keyed by `(language, format_note/is_original)`, with labels like "English (original)" and "Hindi (dubbed)".
@@ -308,7 +312,7 @@ get-that-vid/
 | M0.4 | CI | S | ☑ 2026-12-06 |
 | M1.1 | Paths and settings | S | ☑ 2026-12-06 |
 | M1.2 | Locating binaries | S | ☑ 2026-12-06 |
-| M1.3 | URL handling and metadata fetch | M | ☐ |
+| M1.3 | URL handling and metadata fetch | M | ☑ 2026-12-06 |
 | M1.4 | Models and option lists | M | ☐ |
 | M1.5 | Format selector | M | ☐ |
 | M1.6 | Output rules and conversion step | M | ☐ |

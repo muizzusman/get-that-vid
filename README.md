@@ -29,6 +29,12 @@ Lint and test:
 .venv\Scripts\python -m pytest
 ```
 
+Tests that talk to YouTube are skipped by default. Run them with:
+
+```powershell
+.venv\Scripts\python -m pytest --network
+```
+
 YouTube downloads also need **ffmpeg** and **Deno** on `PATH` during development (for example `winget install Gyan.FFmpeg DenoLand.Deno`). Release builds bundle both.
 
 ### Dependencies

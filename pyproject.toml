@@ -80,6 +80,10 @@ select = [
     "PTH",      # prefer pathlib
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# Wide one-row-per-case URL table reads better unwrapped.
+"tests/test_urls.py" = ["E501"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["getthatvid"]
 
