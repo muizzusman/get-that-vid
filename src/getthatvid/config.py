@@ -120,6 +120,7 @@ class Settings:
 
     # Advanced
     log_level: LogLevel = LogLevel.INFO
+    binaries_dir: str = ""  # folder with ffmpeg/ffprobe/deno that wins over bundled ones
 
     # Keys from the file that this version doesn't know; written back as-is.
     extra: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)

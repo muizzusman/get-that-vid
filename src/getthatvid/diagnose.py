@@ -1,0 +1,64 @@
+"""``getthatvid --diagnose``: print versions and paths for bug reports.
+
+No Qt imports: this must work even when the GUI can't start.
+"""
+
+from __future__ import annotations
+
+import platform
+import sys
+from importlib import metadata
+from typing import TextIO
+
+from getthatvid import APP_NAME, __version__
+from getthatvid.config import load_settings
+from getthatvid.core.binaries import Binaries, find_binaries
+from getthatvid.paths import app_paths
+
+
+def _package_version(name: str) -> str:
+    try:
+        return metadata.version(name)
+    except metadata.PackageNotFoundError:
+        return "not installed"
+
+
+def collect(binaries: Binaries | None = None) -> tuple[list[tuple[str, str]], list[str]]:
+    """Return (rows of label/value, problems)."""
+    paths = app_paths()
+    settings = load_settings(paths.settings_file)
+    if binaries is None:
+        binaries = find_binaries(settings.binaries_dir or None)
+
+    rows = [
+        (APP_NAME, __version__),
+        ("Python", f"{platform.python_version()} ({sys.executable})"),
+        ("Windows", platform.platform()),
+        ("yt-dlp", _package_version("yt-dlp")),
+        ("yt-dlp-ejs", _package_version("yt-dlp-ejs")),
+        ("PySide6", _package_version("PySide6-Essentials")),
+        ("App folder", str(paths.root)),
+        ("Download folder", str(settings.download_dir())),
+    ]
+    for tool, binary in zip(("ffmpeg", "ffprobe", "deno"), binaries, strict=True):
+        if binary is None:
+            rows.append((tool, "NOT FOUND"))
+        else:
+            version = binary.version or "unknown version"
+            rows.append((tool, f"{version}  [{binary.source}]  {binary.path}"))
+    return rows, binaries.problems()
+
+
+def run(out: TextIO = sys.stdout) -> int:
+    """Print the report. Returns 0 if everything needed was found, else 1."""
+    rows, problems = collect()
+    width = max(len(label) for label, _ in rows)
+    for label, value in rows:
+        print(f"{label:<{width}}  {value}", file=out)
+    if problems:
+        print("\nProblems:", file=out)
+        for problem in problems:
+            print(f"  - {problem}", file=out)
+        return 1
+    print("\nAll required programs found.", file=out)
+    return 0
