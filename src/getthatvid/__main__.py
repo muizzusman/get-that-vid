@@ -21,6 +21,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="print versions and the paths of ffmpeg, ffprobe and Deno, then exit",
     )
     parser.add_argument(
+        "--worker",
+        metavar="JOB_JSON",
+        help=argparse.SUPPRESS,  # internal: one download per process (M1.8)
+    )
+    parser.add_argument(
         "url", nargs="?", help="optional YouTube link to open on start (wired up in M3.1)"
     )
     return parser
@@ -28,6 +33,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.worker:
+        from getthatvid.core.worker import main as worker_main
+
+        return worker_main(args.worker)
 
     if args.diagnose:
         from getthatvid.diagnose import run

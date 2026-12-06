@@ -229,6 +229,12 @@ get-that-vid/
   - Done when: tests show two clips of one video produce two files, two videos with the same title produce two files, and a 300-character title is truncated safely.
 - **M1.8 The download worker process** · L · *Fixes F09*
   - Do: the `--worker` entry reads a job spec, runs yt-dlp with progress hooks and postprocessor hooks, and emits JSON-lines events: `progress{phase, pct, speed, eta, bytes}`, `log`, `done{files}`, `error{ErrorInfo}`. Phases are probing, downloading video, downloading audio, merging, converting, embedding, done. Handles exit cleanly when terminated.
+  - Result (2026-12-06): `core/worker.py` (`--worker <job.json>`, `WorkerJob`, `EventWriter`, the hook-to-phase mapping, `run_job`) and `core/worker_client.py` (`WorkerProcess`, `JobObject`). 17 new tests. The network test runs a real worker on "Me at the zoo" (19 s, the shortest stable video) and gets probing → downloading_video → downloading_audio → merging → converting → done in about 6 s.
+    - Kill-and-resume is tested offline, so it also runs in CI. A local HTTP server with Range support and throttling serves generated media, and the job carries a pre-probed `info`. The test kills at 300 KB, finds the `.part`, and checks that the rerun's first progress event counts from the part size, that it sent a `Range: bytes=N-` request, and that the final file matches byte for byte.
+    - Each worker sits in a Windows Job Object with KILL_ON_JOB_CLOSE. `kill()` ends ffmpeg too (tested with a parent-and-child tree), and if the app crashes Windows kills its workers. The worker also exits when its stdin closes or receives "cancel" (exit code 3, `cancelled` event).
+    - Exit codes: 0 done, 1 error, 2 unreadable job, 3 cancelled. Only the event writer uses the real stdout; `sys.stdout` points at stderr, and the client drains stderr on a thread so the pipe can never block.
+    - yt-dlp quirk: constructing a PP with the YoutubeDL and then `add_post_processor` registers the hooks twice, so the worker clears them before adding.
+    - Clip ranges are passed as `download_ranges`. Subtitles and thumbnails stay with M4.1/M4.2, and the `embedding` phase is already mapped. Error events carry `code: "UNKNOWN"` until M1.10 maps them.
   - Done when: a test runs a real worker on a 10-second video and gets ordered events; killing it during download leaves a `.part` file that a rerun resumes from (bytes don't start again from 0).
 - **M1.9 Times and display helpers** · S · *Fixes F05, F14*
   - Do: parse `SS`, `MM:SS` and `HH:MM:SS` with fractions, check ranges, and limit to the video's duration. Display `h:mm:ss`, sizes, speed and ETA.
@@ -338,7 +344,7 @@ get-that-vid/
 | M1.5 | Format selector | M | ☑ 2026-12-06 |
 | M1.6 | Output rules and conversion step | M | ☑ 2026-12-06 |
 | M1.7 | Filenames | S | ☑ 2026-12-06 |
-| M1.8 | Download worker process | L | ☐ |
+| M1.8 | Download worker process | L | ☑ 2026-12-06 |
 | M1.9 | Time and display helpers | S | ☐ |
 | M1.10 | Plain-language errors | M | ☐ |
 | M2.1 | SQLite store | M | ☐ |
