@@ -1,0 +1,88 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "getthatvid"
+description = "Get That Vid: a free, open-source Windows app for downloading YouTube videos, playlists and audio."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.13"
+dynamic = ["version"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Video",
+]
+# Runtime dependencies. M0.3 completes this list (yt-dlp[default], sentry-sdk,
+# platformdirs) and adds a lock file.
+dependencies = [
+    "PySide6-Essentials>=6.12",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-qt>=4.4",
+    "ruff>=0.8",
+]
+
+[project.urls]
+Homepage = "https://github.com/muizzusman/get-that-vid"
+Issues = "https://github.com/muizzusman/get-that-vid/issues"
+
+[project.gui-scripts]
+getthatvid = "getthatvid.__main__:main"
+
+# --------------------------------------------------------------------------- #
+#  setuptools
+# --------------------------------------------------------------------------- #
+
+[tool.setuptools.dynamic]
+# The version lives in exactly one place: src/getthatvid/_version.py
+version = { attr = "getthatvid._version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# --------------------------------------------------------------------------- #
+#  ruff (lint + format)
+# --------------------------------------------------------------------------- #
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src", "tests"]
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import sorting
+    "UP",       # pyupgrade
+    "B",        # bugbear
+    "SIM",      # simplify
+    "RUF",      # ruff-specific
+    "PTH",      # prefer pathlib
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["getthatvid"]
+
+# --------------------------------------------------------------------------- #
+#  pytest
+# --------------------------------------------------------------------------- #
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "network: needs internet access and talks to YouTube (skipped in normal CI)",
+    "slow: takes more than a few seconds",
+]
+qt_api = "pyside6"

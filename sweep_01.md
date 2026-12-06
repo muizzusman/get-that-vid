@@ -297,7 +297,7 @@ get-that-vid/
 | ID | Task | Size | Status |
 |---|---|---|---|
 | M0.1 | Repo init and cleanup | S | ☑ 2026-12-06 |
-| M0.2 | Project skeleton | S | ☐ |
+| M0.2 | Project skeleton | S | ☑ 2026-12-06 |
 | M0.3 | Dependencies and environment | S | ☐ |
 | M0.4 | CI | S | ☐ |
 | M1.1 | Paths and settings | S | ☐ |
