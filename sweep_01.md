@@ -238,6 +238,11 @@ get-that-vid/
   - Done when: a test runs a real worker on a 10-second video and gets ordered events; killing it during download leaves a `.part` file that a rerun resumes from (bytes don't start again from 0).
 - **M1.9 Times and display helpers** · S · *Fixes F05, F14*
   - Do: parse `SS`, `MM:SS` and `HH:MM:SS` with fractions, check ranges, and limit to the video's duration. Display `h:mm:ss`, sizes, speed and ETA.
+  - Result (2026-12-06): `core/times.py` provides `parse_time`, `parse_clip(start, end, duration)`, `format_time` (exact, for clip boxes), `format_duration`, `format_size`, `format_speed`, `format_eta`, `format_views` and `format_date`. 68 new tests. `hypothesis` was added to the dev extra and the dev lock regenerated; the runtime lock is unchanged.
+    - Property tests: `parse_time(format_time(x)) == round(x, 3)` for any float from 0 to 100 h, exactly for whole seconds; and no display helper crashes on any float (NaN and inf included) or None.
+    - F14: `00:75` and `1:60:00` are rejected with a plain sentence. A clip end past the video is refused, except within 0.5 s of YouTube's rounded duration, where it is pulled back to the end. An empty start means 0 and an empty end means the end of the video.
+    - F05: `4500` shows as `1:15:00` (it used to be `75:00`), and `212.48` as `3:32` (it used to crash).
+    - Sizes are 1024-based with KB/MB/GB, like Explorer.
   - Done when: a property test (hypothesis) shows parse(format(x)) == x, and float durations don't crash.
 - **M1.10 Plain-language errors** · M · *Fixes F16, D19*
   - Do: map yt-dlp exceptions and messages to error codes: `PRIVATE`, `AGE_RESTRICTED` (suggest cookies), `MEMBERS_ONLY`, `GEO_BLOCKED`, `SIGN_IN_BOT_CHECK` (suggest cookies or updating yt-dlp), `RATE_LIMITED`, `LIVE_NOT_STARTED`, `UNAVAILABLE`, `FFMPEG_FAILED`, `DISK_FULL`, `NETWORK`, `UNKNOWN`. Each has a title, a plain explanation and an action button.
@@ -345,7 +350,7 @@ get-that-vid/
 | M1.6 | Output rules and conversion step | M | ☑ 2026-12-06 |
 | M1.7 | Filenames | S | ☑ 2026-12-06 |
 | M1.8 | Download worker process | L | ☑ 2026-12-06 |
-| M1.9 | Time and display helpers | S | ☐ |
+| M1.9 | Time and display helpers | S | ☑ 2026-12-06 |
 | M1.10 | Plain-language errors | M | ☐ |
 | M2.1 | SQLite store | M | ☐ |
 | M2.2 | Scheduler | L | ☐ |
