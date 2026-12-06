@@ -242,6 +242,9 @@ def r_d(env):
     wait_state(env, jid, D)
     job = env.store.get_job(jid)
     assert job.files == ("C:/out/x.mp4",) and job.progress == 100.0 and job.finished_at
+    (entry,) = env.store.history()
+    assert (entry.job_id, entry.files, entry.size) == (jid, ("C:/out/x.mp4",), None)
+    assert any(k == "history" and d["entry_id"] == entry.id for _, k, d in env.rec.calls)
 
 
 def r_f(env):
@@ -687,6 +690,8 @@ def test_three_real_downloads_with_pause_resume_and_cancel(server, media, tmp_pa
         for jid in (paused, plain):
             job = store.get_job(jid)
             assert job.state is D, job.error
+            (entry,) = [h for h in store.history() if h.job_id == jid]
+            assert entry.channel == "Local channel" and entry.size == len(media["big.m4a"])
             (final,) = job.files
             assert Path(final).stat().st_size == len(media["big.m4a"])
         assert not partial_files(store.get_job(paused).output)
@@ -746,3 +751,16 @@ def test_app_killed_mid_download_resumes_after_restart(server, media, tmp_path):
     finally:
         second.shutdown()
         store.close()
+
+
+def test_finished_job_goes_to_history_with_channel_and_size(env):
+    _, jid, w = _running(env)
+    files = [env.tmp / "a.mp4", env.tmp / "a.en.srt"]
+    files[0].write_bytes(b"x" * 1000)
+    files[1].write_bytes(b"y" * 24)
+    w.send("done", files=[str(f) for f in files], channel="Blender")
+    w.end(0)
+    wait_state(env, jid, D)
+    (entry,) = env.store.history()
+    assert entry.channel == "Blender" and entry.size == 1024
+    assert entry.spec == env.store.get_job(jid).spec and entry.title == "Video 0"

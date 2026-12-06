@@ -279,6 +279,12 @@ get-that-vid/
 - **M2.3 History** · S
   - Do: finished jobs move to history (title, channel, ID, files, size, date). Supports opening the file, showing it in the folder, re-downloading, deleting the history entry, and an optional "delete file too".
   - Done when: tests pass.
+  - Result (2026-12-06): `services/history.py` (`History`, `HistoryError`, `send_to_recycle_bin`, `reveal_in_explorer`), plus `Store.complete_job()` and `Store.get_history()`. 18 new tests in `test_history.py`, and history checks added to the scheduler and worker tests.
+    - When a job finishes, the scheduler calls `complete_job()`, which sets the job to done and adds the history entry in **one transaction**, so a crash can't leave one without the other. The entry stores title, channel, video ID, files, total size, date, and the full JobSpec. The worker's `done` event now carries `channel` (falling back to `uploader`). History stays when the queue is cleared. Jobs skipped by the collision policy aren't added, because nothing was downloaded.
+    - Open uses the default app. If the file was moved or deleted, it says so in plain words. Show in folder selects the file through the shell API (`SHOpenFolderAndSelectItems`, because `explorer /select,` breaks on names with commas), or opens the folder if only the file is gone.
+    - Re-download returns the entry's JobSpec, with the same options, for `Scheduler.add()`. The collision policy decides what happens to the existing file: by default it gets " (2)".
+    - "Delete file too" sends files to the **Recycle Bin**, never a permanent delete. On a drive without a Recycle Bin, Windows asks first (`FOF_WANTNUKEWARNING`). If a file can't be recycled (for example, it's open in a player), its entry is kept and the reason returned, so nothing is lost track of.
+    - Shell calls are injectable, so tests open no windows. The real Recycle Bin test runs only in CI (`CI` set), so local runs don't fill the developer's Recycle Bin.
 
 ### M3 — PySide6 interface
 **Goal:** a polished app that's pleasant to use. **Exit:** every flow in the manual test script (M5.4) passes in both light and dark themes at 100% and 150% display scaling.
@@ -373,7 +379,7 @@ get-that-vid/
 | M1.10 | Plain-language errors | M | ☑ 2026-12-06 |
 | M2.1 | SQLite store | M | ☑ 2026-12-06 |
 | M2.2 | Scheduler | L | ☑ 2026-12-06 |
-| M2.3 | History | S | ☐ |
+| M2.3 | History | S | ☑ 2026-12-06 |
 | M3.1 | Main window and theme | M | ☐ |
 | M3.2 | Preview card | S | ☐ |
 | M3.3 | Simple and Advanced options | L | ☐ |

@@ -7,7 +7,7 @@ JSON lines from its stdout::
     {"event": "progress", "phase": "downloading_video", "pct": 41.2,
      "bytes": 1234567, "total": 3000000, "speed": 2.1e6, "eta": 1}
     {"event": "log", "level": "warning", "message": "..."}
-    {"event": "done", "files": ["C:\\\\Users\\\\...\\\\Title [id].mp4"]}
+    {"event": "done", "files": ["C:\\\\Users\\\\...\\\\Title [id].mp4"], "channel": "..."}
     {"event": "error", "error": {"code": "PRIVATE", "title": "...", "explanation": "...",
                                  "action": "use_cookies", "retryable": false, ...}}
 
@@ -301,7 +301,8 @@ def run_job(job: WorkerJob, events: EventWriter) -> int:
         events.emit("error", error=error_info(RuntimeError("No file was produced")))
         return EXIT_ERROR
     events.progress(Phase.DONE, force=True, pct=100.0)
-    events.emit("done", files=files)
+    result = result or {}
+    events.emit("done", files=files, channel=result.get("channel") or result.get("uploader"))
     return EXIT_DONE
 
 

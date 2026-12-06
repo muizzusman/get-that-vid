@@ -168,6 +168,15 @@ def delete_partial_files(output: OutputName, attempts: int = 10) -> list[Path]:
     return left
 
 
+def total_size(files: Iterable[str]) -> int | None:
+    """Combined size of the files that exist, or None if none do."""
+    sizes = []
+    for f in files:
+        with contextlib.suppress(OSError):
+            sizes.append(Path(f).stat().st_size)
+    return sum(sizes) if sizes else None
+
+
 def _reserved_paths(output: OutputName) -> set[Path]:
     exts = (output.ext,) if output.ext else _ORIGINAL_AUDIO_EXTS
     return {output.path(e) for e in exts}
@@ -190,14 +199,15 @@ class _Run:
     stop: Stop | None = None
     delete_files: bool = False
     files: list[str] | None = None  # from the "done" event
+    channel: str | None = None  # from the "done" event
     error: ErrorInfo | None = None  # from the "error" event
     thread: threading.Thread | None = None
 
 
 Listener = Callable[[int, str, dict[str, Any]], None]
 """``listener(job_id, kind, data)``: kind is "state" (data: state, error),
-"progress" (phase, progress, bytes, total_bytes, speed, eta) or "log"
-(level, message)."""
+"progress" (phase, progress, bytes, total_bytes, speed, eta), "log"
+(level, message) or "history" (entry_id: the finished download's history entry)."""
 
 
 @dataclass
@@ -579,6 +589,7 @@ class Scheduler:
                                               "message": event.get("message")})  # fmt: skip
                 elif kind == "done":
                     run.files = [str(f) for f in event.get("files") or []]
+                    run.channel = event.get("channel")
                 elif kind == "error":
                     run.error = ErrorInfo.from_dict(event.get("error") or {})
         except Exception:
@@ -607,8 +618,11 @@ class Scheduler:
             stop, delete = run.stop, run.delete_files
         if run.files is not None:  # finished before (or despite) a pause/cancel
             self.store.flush()
-            self.store.update_job(jid, phase="done", progress=100.0)
-            self._set_state(jid, D, files=run.files)
+            entry = self.store.complete_job(
+                jid, run.files, channel=run.channel, size=total_size(run.files)
+            )
+            self._notify(jid, "state", {"state": D, "error": None})
+            self._notify(jid, "history", {"entry_id": entry})
             return
         if stop in (Stop.PAUSE, Stop.SHUTDOWN):
             self.store.flush()

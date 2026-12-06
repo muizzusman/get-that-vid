@@ -550,12 +550,48 @@ class Store:
             cur = conn.execute(
                 "INSERT INTO history (job_id, video_id, title, channel, files, size, spec, "
                 "finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (job_id, spec.video_id, spec.title, channel, json.dumps(list(files)), size,
+                (job_id, spec.video_id, spec.title, channel,
+                 json.dumps(list(files), ensure_ascii=False), size,
                  json.dumps(spec.to_dict(), ensure_ascii=False), when),
             )  # fmt: skip
             return int(cur.lastrowid or 0)
 
         return self.write(do).result()
+
+    def complete_job(
+        self,
+        job_id: int,
+        files: Sequence[str],
+        *,
+        channel: str | None = None,
+        size: int | None = None,
+    ) -> int:
+        """Mark a job done and add its history entry in one transaction (M2.3),
+        so a crash can't leave one without the other. Returns the entry id."""
+        now = time.time()
+
+        def do(conn: sqlite3.Connection) -> int:
+            row = conn.execute("SELECT spec FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                raise KeyError(job_id)
+            _update(conn, job_id, _encode({
+                "state": JobState.DONE, "files": list(files), "error": None, "phase": "done",
+                "progress": 100.0, "speed": None, "eta": None, "finished_at": now,
+            }))  # fmt: skip
+            spec = JobSpec.from_dict(json.loads(row["spec"]))
+            cur = conn.execute(
+                "INSERT INTO history (job_id, video_id, title, channel, files, size, spec, "
+                "finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (job_id, spec.video_id, spec.title, channel,
+                 json.dumps(list(files), ensure_ascii=False), size, row["spec"], now),
+            )  # fmt: skip
+            return int(cur.lastrowid or 0)
+
+        return self.write(do).result()
+
+    def get_history(self, entry_id: int) -> HistoryEntry | None:
+        rows = self.read("SELECT * FROM history WHERE id = ?", (entry_id,))
+        return _history_from_row(rows[0]) if rows else None
 
     def history(self, *, search: str = "", limit: int = 200, offset: int = 0) -> list[HistoryEntry]:
         """Newest first; *search* matches title, channel or video ID."""
