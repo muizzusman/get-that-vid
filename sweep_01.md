@@ -201,6 +201,10 @@ get-that-vid/
 - **M1.5 Building the format selector** · M · *Depends M1.4*
   - Do: port `_build_format_selector`, keeping both earlier fixes: audio attached to every video option, and the audio selector wrapped in brackets when it contains alternatives. Pure function: `(JobSpec, VideoInfo) → str`. Playlist jobs **never use format IDs** (they differ per video); they use field filters only (`height<=`, `fps<=`, `vcodec^=`).
   - `JobSpec.max_resolution` is the **short side** (M1.4): filter `height<=N` for landscape videos but `width<=N` for vertical ones. For playlist jobs, where orientation isn't known up front, use one alternative per orientation via yt-dlp's numeric `aspect_ratio` field, e.g. `bv[height<=N][aspect_ratio>=1]/bv[width<=N][aspect_ratio<1]` (verify against yt-dlp's selector parser in M1.5's tests).
+  - Result (2026-12-06): `core/selector.py`: `build_selection(spec) -> Selection(format, format_sort)`, a pure function of the `JobSpec` alone. It never uses format IDs, for single videos or playlists. 217 new tests run yt-dlp's real selection on the four fixtures, including every mode × codec × resolution combination.
+    - Resolution, fps, HDR and bitrate limits are `format_sort` preferences (`res:N`, `fps:N`, `hdr:sdr`, `abr:N`). yt-dlp's `res` is already the short side, so vertical videos need no per-orientation alternatives. Audio track, codec and aspect ratio are filters, each with looser fallbacks, so a playlist entry without that choice still downloads.
+    - Plays everywhere: the `+vcodec:avc` tiebreak makes 1080p and below H.264 and higher resolutions VP9. AAC audio is preferred whenever the output is MP4.
+    - YouTube lists HLS copies (e.g. 312, 628) with higher bitrates than the direct HTTPS formats, and yt-dlp picked those by default. `proto` in the sort now prefers HTTPS: one file that resumes cleanly (D9).
   - Done when: a table-driven test covers each combination of mode (audio-only, video-only, both) × language × resolution × codec; the playlist case contains no `format_id`; and the result parses with yt-dlp's own `build_format_selector` against the fixtures and picks the expected IDs.
 - **M1.6 "Plays everywhere" output rules and the conversion step** · M · *Fixes F08, F12, D7*
   - Rules (shown to the user as one line, e.g. "1080p · H.264 · MP4 · no re-encode"):
@@ -320,7 +324,7 @@ get-that-vid/
 | M1.2 | Locating binaries | S | ☑ 2026-12-06 |
 | M1.3 | URL handling and metadata fetch | M | ☑ 2026-12-06 |
 | M1.4 | Models and option lists | M | ☑ 2026-12-06 |
-| M1.5 | Format selector | M | ☐ |
+| M1.5 | Format selector | M | ☑ 2026-12-06 |
 | M1.6 | Output rules and conversion step | M | ☐ |
 | M1.7 | Filenames | S | ☐ |
 | M1.8 | Download worker process | L | ☐ |
