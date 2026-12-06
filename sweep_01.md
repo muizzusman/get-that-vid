@@ -175,6 +175,7 @@ get-that-vid/
 - **M1.1 Paths and settings** · S · *Fixes F17*
   - Do: use `platformdirs` for `%LOCALAPPDATA%\GetThatVid`. A typed `Settings` dataclass: download folder (default: the Windows Downloads Known Folder, D26), playlist delay (2–5 s random, on, D23), theme (system/dark/light), filename template, parallel count (2), clipboard watch, tray behaviour, cookies source, telemetry consent, update channel. Save atomically (temp file, then `os.replace`), log errors instead of swallowing them, and move settings forward between versions.
   - Done when: tests show that a corrupt file falls back to defaults with a warning, that unknown keys are kept, and that a save interrupted halfway leaves the old file intact.
+  - Result (2026-12-06): `paths.py` + `config.py`, 34 new tests. Layout: `settings.json`, `getthatvid.db`, `logs\`, `runtime\` under `%LOCALAPPDATA%\GetThatVid` (override with `GETTHATVID_HOME`; tests always use a temp folder). An empty `download_folder` means "follow the Windows Downloads folder", so a moved Downloads folder is picked up later too. A corrupt file is kept as `settings.json.corrupt-<timestamp>`.
 - **M1.2 Locating binaries** · S · *Fixes F01*
   - Do: find `ffmpeg.exe`, `ffprobe.exe` and `deno.exe` in this order: the bundled `bin/` folder, then a dev override setting, then PATH. Read their versions. Always pass `ffmpeg_location` and `js_runtimes={"deno": {"path": …}}` to yt-dlp.
   - Done when: a unit test with fake folders checks the lookup order, and `getthatvid --diagnose` prints all three versions.
@@ -303,7 +304,7 @@ get-that-vid/
 | M0.2 | Project skeleton | S | ☑ 2026-12-06 |
 | M0.3 | Dependencies and environment | S | ☑ 2026-12-06 |
 | M0.4 | CI | S | ☑ 2026-12-06 |
-| M1.1 | Paths and settings | S | ☐ |
+| M1.1 | Paths and settings | S | ☑ 2026-12-06 |
 | M1.2 | Locating binaries | S | ☐ |
 | M1.3 | URL handling and metadata fetch | M | ☐ |
 | M1.4 | Models and option lists | M | ☐ |
