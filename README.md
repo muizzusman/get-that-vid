@@ -1,5 +1,7 @@
 # Get That Vid
 
+[![CI](https://github.com/muizzusman/get-that-vid/actions/workflows/ci.yml/badge.svg)](https://github.com/muizzusman/get-that-vid/actions/workflows/ci.yml)
+
 A free, open-source Windows app for downloading YouTube videos, Shorts, playlists and audio, built on [yt-dlp](https://github.com/yt-dlp/yt-dlp) and PySide6.
 
 > **Status: being rebuilt.** The work is planned task by task in [sweep_01.md](sweep_01.md). The original Tkinter app ("YT Grabber") is kept for reference in [legacy/](legacy/). A full README with screenshots and install steps arrives with v1 (task M8.1).
