@@ -33,6 +33,7 @@ dependencies = [
 dev = [
     "pytest>=8",
     "pytest-qt>=4.4",
+    "hypothesis>=6.100",
     "ruff>=0.8",
     "uv>=0.9",  # only used to regenerate the lock files
 ]
