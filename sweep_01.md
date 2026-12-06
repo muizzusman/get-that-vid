@@ -221,6 +221,11 @@ get-that-vid/
   - Done when: integration tests on short real files confirm codec and container with `ffprobe` for each rule, and a file with two audio tracks keeps both.
 - **M1.7 Filenames** · S · *Fixes F03, F04, D11*
   - Do: presets are `Title [id]` (default), `Title`, `Channel - Title [id]`, `Date - Title`, `Playlist/NN - Title`, or a custom template with a live preview. Clips add ` [01m23s-02m10s]`. Names are made Windows-safe (reserved names like CON/PRN, trailing dots, path length; opt in to long paths). A collision policy decides whether to skip, overwrite, or add ` (2)`.
+  - Result (2026-12-06): `core/filenames.py`. `build_name(spec, folder, template=, info=)` returns an `OutputName` holding the exact path plus `ytdlp_options()` (a literal `outtmpl` with `%` escaped, and `paths`). Also `resolve_collision(name, policy, taken)`, `preview()` for the settings dialog and `validate_template()`. 41 new tests.
+    - yt-dlp renders the template with `sanitize=True`, which turns forbidden characters into look-alikes (`A/B: C?` becomes `A⧸B： C？`). The app then fixes reserved names (`CON` becomes `_CON`), trailing dots and spaces, and junk left by empty fields (`" - Title"`, `"[]"`).
+    - Length: each path part stays at most 255 characters and the whole path at most 260 (32k when Windows long paths are on, read from the registry), with 24 characters kept free for `.part`/`.temp`/` (2)`. To fit, the longest text field (title, playlist, channel) is shortened with `…`, so the ID and clip suffix survive. A folder too deep for any name gives a clear error.
+    - `taken` holds paths reserved by queued or running jobs, so parallel downloads can't pick the same name (M1.8/M2 must pass it). The Original audio format checks .m4a/.opus/.webm/.ogg/.mp3, since the extension isn't known in advance.
+    - A playlist template on a single video falls back to `Title [id]`. A job's own `filename` template beats the settings one.
   - Done when: tests show two clips of one video produce two files, two videos with the same title produce two files, and a 300-character title is truncated safely.
 - **M1.8 The download worker process** · L · *Fixes F09*
   - Do: the `--worker` entry reads a job spec, runs yt-dlp with progress hooks and postprocessor hooks, and emits JSON-lines events: `progress{phase, pct, speed, eta, bytes}`, `log`, `done{files}`, `error{ErrorInfo}`. Phases are probing, downloading video, downloading audio, merging, converting, embedding, done. Handles exit cleanly when terminated.
@@ -332,7 +337,7 @@ get-that-vid/
 | M1.4 | Models and option lists | M | ☑ 2026-12-06 |
 | M1.5 | Format selector | M | ☑ 2026-12-06 |
 | M1.6 | Output rules and conversion step | M | ☑ 2026-12-06 |
-| M1.7 | Filenames | S | ☐ |
+| M1.7 | Filenames | S | ☑ 2026-12-06 |
 | M1.8 | Download worker process | L | ☐ |
 | M1.9 | Time and display helpers | S | ☐ |
 | M1.10 | Plain-language errors | M | ☐ |
