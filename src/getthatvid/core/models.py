@@ -50,6 +50,25 @@ def _is_short_url(url: str | None) -> bool:
     return bool(url and "/shorts/" in url)
 
 
+SHORT_MAX_DURATION_S = 180  # YouTube allows Shorts up to 3 minutes
+
+
+def _looks_like_short(info: dict[str, Any]) -> bool:
+    """Vertical and at most 3 minutes: how YouTube defines a Short."""
+    width, height, duration = (
+        _int(info.get("width")),
+        _int(info.get("height")),
+        info.get("duration"),
+    )
+    return bool(
+        width
+        and height
+        and height > width
+        and isinstance(duration, int | float)
+        and 0 < duration <= SHORT_MAX_DURATION_S
+    )
+
+
 @dataclass(frozen=True)
 class VideoInfo:
     """One video's metadata from a full (non-flat) probe."""
@@ -70,8 +89,17 @@ class VideoInfo:
     is_short: bool = False
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False, hash=False)
 
+    @property
+    def url(self) -> str:
+        """Canonical watch URL built from the ID (never from the URL box)."""
+        return f"https://www.youtube.com/watch?v={self.id}"
+
     @classmethod
-    def from_info(cls, info: dict[str, Any], source_url: str) -> VideoInfo:
+    def from_info(
+        cls, info: dict[str, Any], source_url: str, *, is_short_hint: bool = False
+    ) -> VideoInfo:
+        """``is_short_hint``: the pasted link was a /shorts/ link (the probe
+        itself fetches the plain watch URL, so the info dict can't tell)."""
         webpage_url = _str(info.get("webpage_url")) or source_url
         return cls(
             id=info["id"],
@@ -87,7 +115,10 @@ class VideoInfo:
             live_status=LiveStatus.parse(info.get("live_status")),
             availability=_str(info.get("availability")),
             age_limit=_int(info.get("age_limit")) or 0,
-            is_short=_is_short_url(source_url) or _is_short_url(_str(info.get("original_url"))),
+            is_short=is_short_hint
+            or _is_short_url(source_url)
+            or _is_short_url(_str(info.get("original_url")))
+            or _looks_like_short(info),
             raw=info,
         )
 

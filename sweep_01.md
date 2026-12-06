@@ -192,9 +192,15 @@ get-that-vid/
   - Audio tracks are keyed by `(language, format_note/is_original)`, with labels like "English (original)" and "Hindi (dubbed)".
   - Subtitles: manual ones first, then automatic captions in the original language, then a "translated (N)" group that can be searched.
   - YouTube now serves **IAMF immersive-audio** formats (`acodec` like `iamf.001.001.Opus`) that yt-dlp reports as an unknown codec. Exclude them from automatic picks (most players and ffmpeg muxers can't handle them yet) and don't let them create odd audio-quality entries.
+  - Result (2026-12-06): `core/options.py` (`build_options` → `VideoOptions`), `core/languages.py` (names for all ~160 caption codes), `core/jobspec.py` (`JobSpec`, own module rather than `models.py`), four recorded fixtures plus `scripts/record_fixture.py`; 59 new tests.
+    - yt-dlp 2026.12 already drops IAMF formats after its "unknown codec" warning; `build_options` filters them anyway as a guard. The Big Buck Bunny fixture is kept for its 5.1 audio (AC-3, E-AC-3, AAC 6ch).
+    - Audio tracks come from audio-only formats; muxed formats (like `18`, note "360p") join the matching track. A single-language video is one track labelled with the language ("English"); no language info gives "Default".
+    - **Resolution means the short side** (`VideoFormat.resolution`, `VideoOptions.resolutions`, `JobSpec.max_resolution`), so a 1080×1920 Short is 1080p like YouTube labels it.
+    - Fixed an M1.3 bug: a `/shorts/` link lost its Short flag because the probe fetches the plain watch URL. Now the link's flag is passed through, and vertical videos up to 3 minutes count as Shorts too.
   - Done when: fixture tests using recorded `info.json` files (a multi-audio video, a video with 150 caption languages, a Short, a 4K60 HDR video) produce the expected option lists.
 - **M1.5 Building the format selector** · M · *Depends M1.4*
   - Do: port `_build_format_selector`, keeping both earlier fixes: audio attached to every video option, and the audio selector wrapped in brackets when it contains alternatives. Pure function: `(JobSpec, VideoInfo) → str`. Playlist jobs **never use format IDs** (they differ per video); they use field filters only (`height<=`, `fps<=`, `vcodec^=`).
+  - `JobSpec.max_resolution` is the **short side** (M1.4): filter `height<=N` for landscape videos but `width<=N` for vertical ones. For playlist jobs, where orientation isn't known up front, use one alternative per orientation via yt-dlp's numeric `aspect_ratio` field, e.g. `bv[height<=N][aspect_ratio>=1]/bv[width<=N][aspect_ratio<1]` (verify against yt-dlp's selector parser in M1.5's tests).
   - Done when: a table-driven test covers each combination of mode (audio-only, video-only, both) × language × resolution × codec; the playlist case contains no `format_id`; and the result parses with yt-dlp's own `build_format_selector` against the fixtures and picks the expected IDs.
 - **M1.6 "Plays everywhere" output rules and the conversion step** · M · *Fixes F08, F12, D7*
   - Rules (shown to the user as one line, e.g. "1080p · H.264 · MP4 · no re-encode"):
@@ -313,7 +319,7 @@ get-that-vid/
 | M1.1 | Paths and settings | S | ☑ 2026-12-06 |
 | M1.2 | Locating binaries | S | ☑ 2026-12-06 |
 | M1.3 | URL handling and metadata fetch | M | ☑ 2026-12-06 |
-| M1.4 | Models and option lists | M | ☐ |
+| M1.4 | Models and option lists | M | ☑ 2026-12-06 |
 | M1.5 | Format selector | M | ☐ |
 | M1.6 | Output rules and conversion step | M | ☐ |
 | M1.7 | Filenames | S | ☐ |

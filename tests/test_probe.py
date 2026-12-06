@@ -280,3 +280,20 @@ def test_network_500_video_playlist_lists_in_under_5s():
     assert len(entries) == 500
     assert len({e.id for e in entries}) == 500
     assert elapsed < 5, f"took {elapsed:.1f}s"
+
+
+def test_shorts_link_keeps_short_flag_through_probe(fake_ydl):
+    # probe_video fetches the plain watch URL; the /shorts/ hint must survive.
+    fake_ydl.result = video_info(width=1920, height=1080, duration=600)
+    info = probe_video(f"https://www.youtube.com/shorts/{V}")
+    assert info.is_short
+    assert fake_ydl.instances[0].calls[0]["url"] == f"https://www.youtube.com/watch?v={V}"
+
+
+def test_vertical_and_short_duration_detected_as_short():
+    vertical = VideoInfo.from_info({"id": V, "width": 1080, "height": 1920, "duration": 45}, "u")
+    long_vertical = VideoInfo.from_info(
+        {"id": V, "width": 1080, "height": 1920, "duration": 600}, "u"
+    )
+    assert vertical.is_short
+    assert not long_vertical.is_short
