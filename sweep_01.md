@@ -212,6 +212,12 @@ get-that-vid/
     - **Above 1080p:** keep the native codec (AV1 or VP9) in **MP4**, and convert Opus audio to AAC (cheap). Never re-encode the video unless the user explicitly picks a codec in Advanced.
     - **Explicit codec in Advanced:** re-encode only if needed, using a hardware encoder when available (`h264_nvenc`, `h264_qsv` or `h264_amf`; all three are in your ffmpeg build), otherwise a software encoder. Before starting, show an estimate ("re-encode required, slow").
   - Port `EnsureVideoFormatPP` with `-map 0` (all streams), keeping attachments and chapters, checking codec by prefix, and swapping in a temp file at the end.
+  - Result (2026-12-06): `core/output.py` holds the rules as pure functions: target container, `plan_conversion(streams, ...)` giving the ffmpeg arguments, the encoder table with `pick_encoder`, and `describe()` for the one-line summary, e.g. "2160p · VP9 · MP4 · no re-encode". `core/postprocess.py` has `EnsureOutputPP`, the hardware-encoder probe and `ytdlp_output_options`. `selector.choose_formats` predicts yt-dlp's pick for the summary. 48 new tests, 25 of them run real ffmpeg on generated 1-second clips; CI now installs ffmpeg (choco) so they run there too.
+    - The PP reads the real streams with ffprobe and converts per stream (`-c:N`). It uses `-map 0`, so all audio tracks (with their language tags), subtitles (converted to mov_text/webvtt), chapters, metadata and cover art are kept. Streams the container can't hold (bitmap subtitles or fonts in MP4) are dropped, not failed on.
+    - Hardware encoders are tried in order NVENC → QSV → AMF → software. Each is test-encoded once on a blank clip, because ffmpeg lists `h264_nvenc` even on PCs without an NVIDIA GPU. On this PC NVENC (H.264/HEVC/AV1) and QSV (H.264/HEVC/VP9) work and AMF doesn't.
+    - Bugs found by the integration tests: generic encoder options like `-global_quality` also reached the Opus encoder and broke it, so options are now scoped to the video stream (`-cq:0`). libopus rejects 44.1 kHz, so AAC to Opus now resamples to 48 kHz.
+    - WebM output merges into MKV first: yt-dlp's merger fails on a stream WebM can't hold, and the PP then converts. H.264/HEVC with WebM is reported by `JobSpec.problems`.
+    - Follow-up: re-encoding an HDR source to H.264 gives 8-bit 4:2:0 without tone mapping, so colours look washed out. Either warn in M3's Advanced panel or add a `zscale`/`tonemap` filter.
   - Done when: integration tests on short real files confirm codec and container with `ffprobe` for each rule, and a file with two audio tracks keeps both.
 - **M1.7 Filenames** · S · *Fixes F03, F04, D11*
   - Do: presets are `Title [id]` (default), `Title`, `Channel - Title [id]`, `Date - Title`, `Playlist/NN - Title`, or a custom template with a live preview. Clips add ` [01m23s-02m10s]`. Names are made Windows-safe (reserved names like CON/PRN, trailing dots, path length; opt in to long paths). A collision policy decides whether to skip, overwrite, or add ` (2)`.
@@ -325,7 +331,7 @@ get-that-vid/
 | M1.3 | URL handling and metadata fetch | M | ☑ 2026-12-06 |
 | M1.4 | Models and option lists | M | ☑ 2026-12-06 |
 | M1.5 | Format selector | M | ☑ 2026-12-06 |
-| M1.6 | Output rules and conversion step | M | ☐ |
+| M1.6 | Output rules and conversion step | M | ☑ 2026-12-06 |
 | M1.7 | Filenames | S | ☐ |
 | M1.8 | Download worker process | L | ☐ |
 | M1.9 | Time and display helpers | S | ☐ |

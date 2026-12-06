@@ -22,6 +22,8 @@ post-processing step's job (M1.6); this module only picks the best source.
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,6 +51,7 @@ _KIND_FILTER = {
 _NO_DRC = "[format_id!*=drc]"  # YouTube's volume-levelled copies of each track
 _AAC = "[acodec^=mp4a]"
 _OPUS = "[acodec=opus]"
+_WEBM_VIDEO = "[vcodec~='^(vp0?[89]|av01)']"  # what a WebM file can hold
 _ASPECT_TOLERANCE = 0.03  # same as options.aspect_label
 
 
@@ -103,6 +106,12 @@ def _language_only(key: str | None) -> str:
     return f"[language={_quote(lang)}]" if lang and lang != "None" else ""
 
 
+def _wants_opus(spec: JobSpec) -> bool:
+    if spec.mode is DownloadMode.AUDIO_ONLY:
+        return spec.audio_output is AudioOutput.OPUS
+    return spec.container is Container.WEBM
+
+
 def _wants_aac(spec: JobSpec) -> bool:
     if spec.mode is DownloadMode.AUDIO_ONLY:
         return spec.audio_output in (AudioOutput.M4A,)
@@ -121,7 +130,7 @@ def _audio_alternatives(spec: JobSpec) -> list[str]:
     lang = _language_only(spec.audio_track)
     if _wants_aac(spec):
         codec = _AAC
-    elif spec.mode is DownloadMode.AUDIO_ONLY and spec.audio_output is AudioOutput.OPUS:
+    elif _wants_opus(spec):
         codec = _OPUS
     else:
         codec = ""
@@ -137,6 +146,8 @@ def _audio_alternatives(spec: JobSpec) -> list[str]:
 
 def _video_alternatives(spec: JobSpec) -> list[str]:
     codec = _CODEC_FILTER.get(spec.codec, "")
+    if not codec and spec.container is Container.WEBM:
+        codec = _WEBM_VIDEO
     aspect = aspect_filter(spec.aspect) if spec.aspect else ""
     return _alternatives(f"bv{codec}{aspect}", f"bv{codec}", f"bv{aspect}", "bv")
 
@@ -147,7 +158,7 @@ def _format_sort(spec: JobSpec) -> tuple[str, ...]:
         sort.append(f"res:{spec.max_resolution}" if spec.max_resolution else "res")
         sort.append(f"fps:{spec.max_fps}" if spec.max_fps else "fps")
         sort.append("hdr" if spec.prefer_hdr else "hdr:sdr")
-        if spec.codec is CodecChoice.AUTO:
+        if spec.codec is CodecChoice.AUTO and spec.container is not Container.WEBM:
             # At equal resolution: H.264 > VP9 > AV1, so 1080p and below is
             # H.264 (plays everywhere) and only higher resolutions use VP9/AV1.
             sort.append("+vcodec:avc")
@@ -169,3 +180,22 @@ def build_selection(spec: JobSpec) -> Selection:
         audio = "(" + "/".join(_audio_alternatives(spec)) + ")"
         fmt = "/".join([*(f"{v}+{audio}" for v in _video_alternatives(spec)), "b"])
     return Selection(fmt, _format_sort(spec))
+
+
+def choose_formats(info: Mapping[str, Any], selection: Selection) -> list[dict[str, Any]]:
+    """The format dict(s) yt-dlp would download for *selection*, without
+    downloading anything. Used for the summary line (output.describe)."""
+    import yt_dlp
+
+    opts = {"quiet": True, "no_warnings": True, "simulate": True, "logger": _QuietLogger()}
+    opts |= selection.ytdlp_options()
+    with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+        result = ydl.process_video_result(copy.deepcopy(dict(info)), download=False)
+    return list(result.get("requested_formats") or [result])
+
+
+class _QuietLogger:
+    def debug(self, msg: str) -> None: ...
+    def info(self, msg: str) -> None: ...
+    def warning(self, msg: str) -> None: ...
+    def error(self, msg: str) -> None: ...

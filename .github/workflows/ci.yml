@@ -37,13 +37,19 @@ jobs:
           python -m pip install --require-hashes -r requirements/dev.txt
           python -m pip install --no-deps -e .
 
+      # For the conversion tests (tests/test_convert.py); they skip without it.
+      - name: Install ffmpeg
+        run: choco install ffmpeg --no-progress -y
+
       - name: Ruff lint
         run: ruff check --output-format=github .
 
       - name: Ruff format check
         run: ruff format --check .
 
-      - name: Pytest (unit, no network)
-        run: python -m pytest -m "not network"
+      - name: Pytest (unit + ffmpeg integration, no network)
+        run: |
+          ffmpeg -hide_banner -version | Select-Object -First 1
+          python -m pytest -m "not network" -rs
         env:
           QT_QPA_PLATFORM: offscreen
