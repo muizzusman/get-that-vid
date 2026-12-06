@@ -18,10 +18,15 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Multimedia :: Video",
 ]
-# Runtime dependencies. M0.3 completes this list (yt-dlp[default], sentry-sdk,
-# platformdirs) and adds a lock file.
+# Runtime dependencies: lower bounds only. Exact, hashed versions live in
+# requirements/*.txt (regenerate with scripts/lock.ps1).
 dependencies = [
     "PySide6-Essentials>=6.12",
+    # [default] pulls in yt-dlp-ejs (YouTube JS challenge solver scripts run by
+    # Deno), plus certifi, brotli, websockets, requests and pycryptodomex.
+    "yt-dlp[default]>=2026.12.6",
+    "platformdirs>=4.3",
+    "sentry-sdk>=3.0",
 ]
 
 [project.optional-dependencies]
@@ -29,6 +34,10 @@ dev = [
     "pytest>=8",
     "pytest-qt>=4.4",
     "ruff>=0.8",
+    "uv>=0.9",  # only used to regenerate the lock files
+]
+build = [
+    "pyinstaller>=6.22",
 ]
 
 [project.urls]
