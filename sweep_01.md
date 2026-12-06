@@ -167,6 +167,7 @@ get-that-vid/
   - Files: `.github/workflows/ci.yml`.
   - Do: on `windows-latest` with Python 3.14, run ruff and then pytest (unit tests only), with pip caching.
   - Done when: the CI badge is green on a PR, and the `protect-main` ruleset requires the CI check to pass.
+  - Result (2026-12-06): "Lint and test" passed on PR #1. `protect-main` now requires that check, so **every change to `main` goes through a branch and a PR** from here on (one branch and PR per task, e.g. `m1.1-paths-settings`).
 
 ### M1 — Core engine (no UI)
 **Goal:** everything that decides *what* to download and *how* is correct, tested and has no Qt. **Exit:** ≥90% line coverage on `core/` (excluding the worker); every audit finding marked → M1 has a test that would catch it coming back.
@@ -301,7 +302,7 @@ get-that-vid/
 | M0.1 | Repo init and cleanup | S | ☑ 2026-12-06 |
 | M0.2 | Project skeleton | S | ☑ 2026-12-06 |
 | M0.3 | Dependencies and environment | S | ☑ 2026-12-06 |
-| M0.4 | CI | S | ☐ |
+| M0.4 | CI | S | ☑ 2026-12-06 |
 | M1.1 | Paths and settings | S | ☐ |
 | M1.2 | Locating binaries | S | ☐ |
 | M1.3 | URL handling and metadata fetch | M | ☐ |
