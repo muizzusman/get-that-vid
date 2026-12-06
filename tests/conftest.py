@@ -1,8 +1,12 @@
 """Shared test setup."""
 
 import os
+import threading
+from http.server import ThreadingHTTPServer
 
 import pytest
+
+from localyt import FFMPEG, Media, make_media
 
 # Run Qt without a visible window so tests work in CI and don't flash windows.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -33,3 +37,26 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "network" in item.keywords:
             item.add_marker(skip)
+
+
+# --- a local "YouTube" (tests/localyt.py) ---------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def media(tmp_path_factory):
+    """Generated media files: v.mp4 (2 s video), a.m4a (2 s audio), big.m4a (~2.4 MB)."""
+    if FFMPEG is None:
+        pytest.skip("ffmpeg not found")
+    return make_media(tmp_path_factory.mktemp("media"))
+
+
+@pytest.fixture
+def server(media):
+    """Base URL of a local server for *media*; throttle with ``Media.delay``."""
+    Media.files = {f"/{k}": v for k, v in media.items()}
+    Media.delay = 0.0
+    Media.ranges = []
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Media)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{httpd.server_port}"
+    httpd.shutdown()

@@ -1,0 +1,120 @@
+"""A local stand-in for YouTube's media servers, shared by the worker and
+scheduler tests: an HTTP server with Range support and optional throttling,
+generated media files, and pre-probed info dicts that point at it."""
+
+import subprocess
+import time
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+import pytest
+
+from getthatvid.core.binaries import find_binaries
+
+BINS = find_binaries(probe_versions=False)
+FFMPEG = str(BINS.ffmpeg.path) if BINS.ffmpeg else None
+needs_ffmpeg = pytest.mark.skipif(FFMPEG is None, reason="ffmpeg not found")
+VID = "abcdefghijk"
+
+
+class Media(BaseHTTPRequestHandler):
+    files: dict[str, bytes] = {}  # noqa: RUF012 - set per test
+    delay = 0.0  # seconds per 16 KiB chunk (throttle)
+    ranges: list[int] = []  # noqa: RUF012 - start offsets requested
+
+    def log_message(self, *args):
+        pass
+
+    def _headers(self, data: bytes) -> tuple[int, int]:
+        start, end = 0, len(data) - 1
+        rng = self.headers.get("Range")
+        if rng and rng.startswith("bytes="):
+            a, _, b = rng[6:].partition("-")
+            start = int(a or 0)
+            end = min(int(b), end) if b else end
+            type(self).ranges.append(start)
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Type", "application/octet-stream")
+        self.end_headers()
+        return start, end
+
+    def do_HEAD(self):
+        data = self.files.get(self.path)
+        if data is None:
+            self.send_error(404)
+            return
+        self._headers(data)
+
+    def do_GET(self):
+        data = self.files.get(self.path)
+        if data is None:
+            self.send_error(404)
+            return
+        start, end = self._headers(data)
+        try:
+            for i in range(start, end + 1, 16384):
+                self.wfile.write(data[i : min(i + 16384, end + 1)])
+                if self.delay:
+                    time.sleep(self.delay)
+        except (ConnectionError, OSError):
+            pass  # the worker was killed mid-download
+
+
+def make_media(d: Path) -> dict[str, bytes]:
+    assert FFMPEG is not None
+    run = [FFMPEG, "-y", "-hide_banner", "-loglevel", "error"]
+    subprocess.run(
+        [
+            *run,
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=320x240:r=30:d=2",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(d / "v.mp4"),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [*run, "-f", "lavfi", "-i", "sine=f=440:d=2", "-c:a", "aac", str(d / "a.m4a")], check=True
+    )
+    # ~2.4 MB of audio, big enough to kill mid-download when throttled.
+    subprocess.run([*run, "-f", "lavfi", "-i", "anoisesrc=d=60:a=0.5", "-c:a", "aac",
+                    "-b:a", "320k", str(d / "big.m4a")], check=True)  # fmt: skip
+    return {name: (d / name).read_bytes() for name in ("v.mp4", "a.m4a", "big.m4a")}
+
+
+def make_info(
+    base: str,
+    media: dict,
+    *,
+    video: bool = True,
+    audio: str = "a.m4a",
+    video_id: str = VID,
+    title: str = "Local test",
+) -> dict:
+    formats = [
+        {"format_id": "140", "url": f"{base}/{audio}", "ext": "m4a", "protocol": "http",
+         "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128,
+         "filesize": len(media[audio])},
+    ]  # fmt: skip
+    if video:
+        formats.append(
+            {"format_id": "134", "url": f"{base}/v.mp4", "ext": "mp4", "protocol": "http",
+             "vcodec": "avc1.4d401e", "acodec": "none", "width": 320, "height": 240,
+             "fps": 30, "filesize": len(media["v.mp4"])}
+        )  # fmt: skip
+    return {
+        "_type": "video", "id": video_id, "title": title, "formats": formats,
+        "extractor": "youtube", "extractor_key": "Youtube",
+        "webpage_url": f"https://www.youtube.com/watch?v={video_id}", "duration": 2,
+    }  # fmt: skip

@@ -118,7 +118,7 @@ get-that-vid/
 │  │  └─ ytdlp_runtime.py    # updatable yt-dlp + yt-dlp-ejs in runtime dir; import shim
 │  ├─ services/
 │  │  ├─ store.py            # SQLite: jobs, history, schema migrations
-│  │  ├─ queue.py            # scheduler: N parallel workers, pause/resume/cancel/retry
+│  │  ├─ scheduler.py        # N parallel workers, pause/resume/cancel/retry (named so it doesn't shadow stdlib queue)
 │  │  ├─ updater.py          # app update (GitHub Releases) + yt-dlp update
 │  │  ├─ cookies.py          # browser cookie source / cookies.txt
 │  │  └─ telemetry.py        # opt-in Sentry init + scrubbing
@@ -268,6 +268,14 @@ get-that-vid/
 - **M2.2 Scheduler** · L · *Fixes F06, D9*
   - Do: job states are queued, running, paused, done, failed and cancelled, with defined transitions. N worker slots (from settings), and you can drag to reorder priority. Cancel kills the worker and optionally deletes partial files. Pause kills the worker and keeps `.part` files. Resume, and retry with backoff for network errors. On startup, jobs left "running" are reset to paused. Between videos from the same playlist or channel, wait a random time within the configured delay range (D23). Single-video jobs are never delayed.
   - Done when: unit tests of the state machine cover every transition (with a fake worker); an integration test runs 3 parallel jobs, pauses and resumes one, and cancels one.
+  - Result (2026-12-06): `services/scheduler.py` holds `Scheduler`, the `TRANSITIONS` table, `InvalidTransition`, `backoff_delay()` and `partial_files()`. 30 new test functions, 63 test cases once parametrised. The local media server moved from `test_worker.py` to `tests/localyt.py` and `conftest.py`, so both test files share it.
+    - Transitions: queued → running/paused/cancelled, plus done (collision policy "skip") and failed (no usable name, or the worker can't start). running → done/failed/paused/cancelled, or queued for an automatic retry. paused → queued/cancelled. failed → queued/cancelled. cancelled → queued (F06). done is final; re-downloading makes a new job (M2.3). A test checks that the scenario list matches the table edge for edge, and another tries pause/resume/retry/cancel from every state.
+    - A job keeps its output name across pause, resume and network retries, so `.part` files continue. Retry after cancel picks the name again. New names are checked with `resolve_collision(..., taken=)` against every unfinished job (the follow-up from M1.7): the same video queued twice gets " (2)".
+    - Automatic retry covers only `retryable` errors (network, rate limit): up to 3 times, after 5/10/20 s (network) or 60/120/240 s (rate limit), capped, ±20% jitter. A manual retry resets the count. A worker that dies without an error event fails as UNKNOWN, with its stderr tail in `detail`.
+    - If the worker sends "done" just before a pause or cancel, done wins. Cancel overrides a pause that hasn't finished yet. `delete_files=True` removes only yt-dlp/postprocessor leftovers (`.fNNN.ext`, `.part`, fragments, `.ytdl`, `.temp.*`, `.__conv__.*`, thumbnails and subtitles waiting to be embedded), never a finished file. Deletion retries for 2 s while Windows still holds the killed worker's handles.
+    - D23: jobs from the same playlist start at least a random min..max delay apart. Single videos never wait, and a waiting playlist job doesn't block the jobs behind it. `parallel_downloads` is read again on every scheduling pass, so changing it takes effect at once. Other features: `pause_all()`/`resume_all()`, `remove()` (cancels running jobs first), `shutdown()` (saves running jobs as paused) and `wait_idle()`.
+    - Qt-free. The UI subscribes with `listener(job_id, kind, data)` (state/progress/log) and turns calls into signals (M3.5). Channels count as playlists for the delay, because a channel's uploads arrive as a playlist (`JobSpec.playlist_id`).
+    - Integration tests use real worker processes. One runs 3 in parallel, pauses and resumes one (it continues from its `.part`), cancels one (partials deleted) and finishes one, checking the files byte for byte. The other is the M2 exit check: the app dies mid-download, a new scheduler resets the job to paused, Resume continues from the `.part` (the server sees a Range request starting at the kept size), and the file comes out complete.
 - **M2.3 History** · S
   - Do: finished jobs move to history (title, channel, ID, files, size, date). Supports opening the file, showing it in the folder, re-downloading, deleting the history entry, and an optional "delete file too".
   - Done when: tests pass.
@@ -364,7 +372,7 @@ get-that-vid/
 | M1.9 | Time and display helpers | S | ☑ 2026-12-06 |
 | M1.10 | Plain-language errors | M | ☑ 2026-12-06 |
 | M2.1 | SQLite store | M | ☑ 2026-12-06 |
-| M2.2 | Scheduler | L | ☐ |
+| M2.2 | Scheduler | L | ☑ 2026-12-06 |
 | M2.3 | History | S | ☐ |
 | M3.1 | Main window and theme | M | ☐ |
 | M3.2 | Preview card | S | ☐ |
