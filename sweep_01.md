@@ -259,6 +259,11 @@ get-that-vid/
 
 - **M2.1 SQLite store** · M
   - Do: tables `jobs` (spec JSON, state, progress, output paths, error, timestamps, position) and `history`. Uses WAL mode, a schema version number and a migration runner. All writes go through a single writer thread.
+  - Result (2026-12-06): `services/store.py` (where the layout in §3 puts it) holds `Store`, `JobState`, `JobRecord`, `HistoryEntry`, `migrate()` and `MIGRATIONS`. 22 new tests. Timings: 1,000 jobs in one `add_jobs` take **0.016 s**; 1,000 separate `add_job` calls take 0.14 s; reading 2,000 jobs takes 0.05 s.
+    - WAL with `synchronous=NORMAL`, which is safe against an app crash or kill. One writer thread: each write is a function run in its own `BEGIN IMMEDIATE` transaction, the caller gets a `Future`, and exceptions reach the caller after a rollback. Reads use one connection per thread. A test runs 8 writer threads and 4 reader threads together.
+    - `report_progress()` is fire-and-forget and coalesced: 500 updates while the writer is busy become a single write of the newest values. Progress for a job deleted in the meantime is ignored.
+    - Schema version lives in `PRAGMA user_version`, and `MIGRATIONS[n]` upgrades n to n+1, each step in its own transaction. A failed step leaves the last good version, and a database from a newer app is refused without being modified. A file that isn't a database is kept as `getthatvid.db.corrupt-<timestamp>` and a fresh one is created. Note: migrations must not use `executescript()`, which commits the open transaction.
+    - The `jobs` table includes the speed/eta/attempts/playlist_id columns M2.2 needs. `position` is a float, so moving a job is one row update (the midpoint). `reorder()` renumbers for multi-row drags, and `reset_interrupted()` turns "running" into "paused" at startup. History already has add, search (title/channel/ID), paging and delete; M2.3 adds the file actions.
   - Done when: migration tests pass, and 1,000 jobs insert in under 1 second.
 - **M2.2 Scheduler** · L · *Fixes F06, D9*
   - Do: job states are queued, running, paused, done, failed and cancelled, with defined transitions. N worker slots (from settings), and you can drag to reorder priority. Cancel kills the worker and optionally deletes partial files. Pause kills the worker and keeps `.part` files. Resume, and retry with backoff for network errors. On startup, jobs left "running" are reset to paused. Between videos from the same playlist or channel, wait a random time within the configured delay range (D23). Single-video jobs are never delayed.
@@ -358,7 +363,7 @@ get-that-vid/
 | M1.8 | Download worker process | L | ☑ 2026-12-06 |
 | M1.9 | Time and display helpers | S | ☑ 2026-12-06 |
 | M1.10 | Plain-language errors | M | ☑ 2026-12-06 |
-| M2.1 | SQLite store | M | ☐ |
+| M2.1 | SQLite store | M | ☑ 2026-12-06 |
 | M2.2 | Scheduler | L | ☐ |
 | M2.3 | History | S | ☐ |
 | M3.1 | Main window and theme | M | ☐ |
