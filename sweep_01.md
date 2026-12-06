@@ -1,0 +1,375 @@
+# Sweep 01 — From "YT Grabber" (Tkinter) to **Get That Vid** v1.0 (PySide6, public release)
+
+> Status: **planning** · Created 2026-12-06 · Owner: you · Executor: Claude, one task at a time
+> How to use: say **"do M1.4"** (or "next task"). Each task lists its files, steps, how we check it's done, and what it depends on. Tick the box on the status board once it passes.
+
+---
+
+## 0. How this document is organised
+
+| Section | What it's for |
+|---|---|
+| **1. Product brief** | What I think you're building, and the decisions you made in the Q&A |
+| **2. Audit findings** | Every problem in the current code, with an ID (F01…) and severity |
+| **3. Target architecture** | The shape of the new codebase, so tasks fit together |
+| **4. Milestones** | M0–M8. Each has a **Goal**, **Exit criteria** and **Tasks** |
+| **5. Status board** | One line per task, used to track progress |
+| **6. Open questions** | Things still to decide; each is linked to the task that's blocked by it |
+| **7. Risks** | What could derail v1, and how to soften it |
+
+Task format: **`Mx.y` Title** · size **S** (<1h) / **M** (half a day) / **L** (1–2 days) · *Depends on* · *Fixes* (audit IDs)
+→ **Files** · **Do** · **Done when** (a check that passes or fails, not "looks good")
+
+---
+
+## 1. Product brief
+
+### 1.1 What I think you want
+
+A **free, open-source Windows app that anyone can install** to download YouTube videos, Shorts, playlists and audio. It should take one paste and one click for normal people, while power users still get full control: codec, fps, audio language, subtitles and clips. It should "just work" on a fresh PC, with no Python, ffmpeg or command line, and keep working when YouTube changes things, because it updates itself.
+
+### 1.2 Decisions made (from the Q&A on 2026-12-06)
+
+| # | Decision | Choice |
+|---|---|---|
+| D1 | Sites | **YouTube only** (videos, Shorts, playlists, channels). Other URLs are rejected politely |
+| D2 | Audience | **Public release** |
+| D3 | Playlists / channels | **Expand into separate queue jobs** through a picker with checkboxes |
+| D4 | UI toolkit | **PySide6 (Qt 6)**, a full rewrite |
+| D5 | ffmpeg + Deno | **Bundled in the installer** |
+| D6 | Updates | **Both:** yt-dlp updates itself in the app, **and** the app updates itself from GitHub Releases |
+| D7 | Default output | **"Best quality, plays everywhere"** (rules in M1.6) |
+| D8 | Main screen | **Simple mode with presets, plus an Advanced panel** |
+| D9 | Queue | **Cancel the running download, retry, parallel downloads, pause/resume (survives restarts), saved queue and history** |
+| D10 | Extras | **Thumbnail, metadata and chapters**, **clipboard watcher and drag-drop**, **browser cookies** (not SponsorBlock) |
+| D11 | Filenames | **Template with presets.** Default `Title [id]`; clips get a time-range suffix |
+| D12 | Name | **Get That Vid** |
+| D13 | Hosting | **GitHub Releases** (also used as the update source) |
+| D14 | Code signing | **Not in v1** (SmartScreen warning is documented; how to add signing later is written down) |
+| D15 | Platform | **Windows 10/11, x64**, Python 3.14 (PySide6 6.12 abi3 wheels confirmed for cp314) |
+| D16 | Engineering | **Git + GitHub Actions CI**, **pytest unit and integration tests**, **opt-in crash reporting** |
+| D17 | License | **GPL-3.0** (so the full GPL ffmpeg with x264/x265 can be bundled) |
+| D18 | Migration | **Replace directly.** The Tkinter app is not patched; its logic is ported without its bugs |
+| D19 | Feedback | **Windows notifications**, **system tray**, **plain-language error messages**, **free disk space check** |
+| D20 | Repo (Q1) | **`muizzusman/get-that-vid`**, **public from day one** (unlimited free Windows CI minutes; auto-updater works immediately) |
+| D21 | Above 1080p container (Q2) | **MP4** (AV1/VP9 video, AAC audio). MKV available in Advanced |
+| D22 | Crash backend (Q3) | **Sentry free tier**. DSN stored as the CI secret `SENTRY_DSN` and baked in at build time; an empty DSN turns reporting off (dev builds) |
+| D23 | Playlist pacing (Q4) | **Random 2–5 s delay between videos** in playlist/channel jobs, on by default and adjustable or switchable off in Settings. Single videos have no delay |
+| D24 | Icon (Q5) | **Claude drafts an original SVG**, then a multi-size `.ico`. Replaceable later |
+| D25 | Telemetry (Q6) | **None** apart from opt-in crash reports. Adoption is measured by GitHub release download counts |
+| D26 | Default folder (Q7) | **`Downloads`** directly (the user's Known Folder, resolved through the Windows shell API, not by assuming `~\Downloads`) |
+| D27 | Build types (Q8) | **Installer only**, no portable zip in v1 |
+
+---
+
+## 2. Audit findings (current `app.py`)
+
+Severity: 🔴 broken / data loss · 🟠 wrong behaviour · 🟡 UX or robustness · ⚪ hygiene.
+Since we're rewriting (D18), each finding is either **fixed by design** in the new code or turned into a **test that guards against it coming back**. The *→* column says where.
+
+| ID | Sev | Finding | → |
+|---|---|---|---|
+| F01 | 🔴 | yt-dlp 2026.08 uses **Deno** to solve YouTube's JavaScript challenges, but the **`yt-dlp-ejs`** package (the solver scripts) isn't installed and `remote_components` isn't set. YouTube then gives fewer formats, or fails outright. Deno is on *your* PATH only; a frozen exe on another PC has neither. | M0.3, M1.2, M6.2 |
+| F02 | 🔴 | **The video is matched to the URL box, not to the fetch.** If you fetch video A, then edit the URL to video B and click *Add to Queue*, the job downloads B using A's title and A's format IDs. | M1.4, M3.3 |
+| F03 | 🔴 | **Clips of the same video overwrite or skip each other.** The `%(title)s.%(ext)s` template has no time range, so the second clip is seen as "already downloaded". | M1.7 |
+| F04 | 🔴 | **Different videos with the same title clash** for the same reason (no `[id]` in the filename). | M1.7 |
+| F05 | 🟠 | **Duration display crashes** with `ValueError` when duration is a decimal (`:02d` on a float). Over 1 hour it shows `75:00`. | M1.9 |
+| F06 | 🟠 | **"Clear Finished" never clears failures.** Failed jobs are labelled `"Error: …"` but the code checks for exactly `"Error"`. Cancelled jobs can never be cleared or restarted. | M2.2, M3.5 |
+| F07 | 🟠 | **Playlists:** the full playlist is extracted when you fetch (slow, no `extract_flat`). Dropdowns come from the first video, and the first video's format IDs are applied to every video. | M1.3, M3.4 |
+| F08 | 🟠 | **The H.264 default silently caps quality at about 1080p** (YouTube offers no H.264 above that), and picking 4K with H.264 does a very slow full re-encode with no warning. | M1.6 |
+| F09 | 🟠 | **No way to cancel a running download.** "Stop" only stops after the current job, and the ffmpeg step can't be interrupted. | M1.8 |
+| F10 | 🟠 | **Tk widgets are touched from background threads** through `after()`. This usually works but isn't guaranteed safe; it's a source of occasional freezes. | M3 (Qt signals) |
+| F11 | 🟠 | **Audio language labels can collide**: one label is stored per language code, so the last format overwrites the others. Picking a label then maps back to the wrong code. | M1.4 |
+| F12 | 🟠 | **The format conversion step keeps only the first video and first audio stream** (`-map 0:v:0 -map 0:a:0?`). Extra audio tracks are dropped, and embedded thumbnails/attachments are lost if it runs after them. | M1.6 |
+| F13 | 🟡 | **The Audio Format dropdown is enabled but ignored** for video downloads, which is confusing. | M3.3 |
+| F14 | 🟡 | **Weak timestamp checks**: `00:75` is accepted, and an end time past the video's length isn't caught. | M1.9 |
+| F15 | 🟡 | **The subtitle list is unusable**: auto captions list 100+ machine-translated languages, with no search or "original language" shortcut. Embedding into an audio-only file fails. | M1.4, M3.3 |
+| F16 | 🟡 | **Live streams, premieres, members-only and age-restricted videos** aren't detected, and the errors are raw yt-dlp text. | M1.10, M4.3 |
+| F17 | 🟡 | **Settings are saved next to the exe**, which isn't writable under `Program Files`, and save errors are silently ignored. | M1.1 |
+| F18 | 🟡 | **No log file or diagnostics.** User bug reports would have nothing to go on. | M5.1 |
+| F19 | 🟡 | **No disk space check, no notifications, and the queue is lost on restart.** | M2, M3.8, M4.5 |
+| F20 | ⚪ | **`requirements.txt` is UTF-16** (pip freeze piped through PowerShell) and mixes build tools with app dependencies. | M0.3 |
+| F21 | ⚪ | **One-file PyInstaller build**: slow start, more antivirus false positives, and yt-dlp can't update itself. | M6.1 |
+| F22 | ⚪ | **README is out of date** (missing video format presets, video-only mode and Stop). No license, no git, a stray `files.zip` backup, and `__pycache__` committed. | M0.1, M8.1 |
+
+---
+
+## 3. Target architecture
+
+```
+get-that-vid/
+├─ pyproject.toml            # deps, ruff, pytest, version
+├─ src/getthatvid/
+│  ├─ __main__.py            # entry: GUI by default; `--worker` runs a download worker
+│  ├─ app.py                 # QApplication bootstrap, single-instance lock, crash handler
+│  ├─ paths.py               # %LOCALAPPDATA%\GetThatVid\{config,db,logs,runtime}
+│  ├─ config.py              # typed settings (dataclass) + atomic JSON save
+│  ├─ core/                  # *** no Qt imports in here; unit-testable ***
+│  │  ├─ binaries.py         # locate bundled ffmpeg / ffprobe / deno; versions
+│  │  ├─ urls.py             # YouTube URL classify + normalize (video/short/playlist/channel)
+│  │  ├─ probe.py            # metadata fetch (single + flat playlist), → VideoInfo models
+│  │  ├─ models.py           # VideoInfo, FormatOption, AudioTrack, SubTrack, JobSpec, JobState
+│  │  ├─ presets.py          # Simple-mode presets → JobSpec
+│  │  ├─ selector.py         # JobSpec + VideoInfo → yt-dlp format string (ported+fixed)
+│  │  ├─ postprocess.py      # EnsureFormat PP (ported+fixed), PP ordering
+│  │  ├─ naming.py           # filename templates, clip suffix, sanitising, collisions
+│  │  ├─ errors.py           # yt-dlp exception/text → friendly ErrorInfo(code, msg, fix)
+│  │  ├─ worker.py           # child-process entry: runs yt-dlp, emits JSON-lines events
+│  │  └─ ytdlp_runtime.py    # updatable yt-dlp + yt-dlp-ejs in runtime dir; import shim
+│  ├─ services/
+│  │  ├─ store.py            # SQLite: jobs, history, schema migrations
+│  │  ├─ queue.py            # scheduler: N parallel workers, pause/resume/cancel/retry
+│  │  ├─ updater.py          # app update (GitHub Releases) + yt-dlp update
+│  │  ├─ cookies.py          # browser cookie source / cookies.txt
+│  │  └─ telemetry.py        # opt-in Sentry init + scrubbing
+│  └─ ui/
+│     ├─ main_window.py, simple_panel.py, advanced_panel.py
+│     ├─ playlist_dialog.py, queue_view.py (model+delegate), history_view.py
+│     ├─ settings_dialog.py, first_run.py, about.py, log_view.py
+│     ├─ tray.py, notifications.py, clipboard_watch.py, theme.py
+│     └─ resources/ (icons, qss)
+├─ tests/ (unit/, integration/, fixtures/ with recorded info.json)
+├─ packaging/ (getthatvid.spec, installer.iss, third_party/ licenses, fetch_binaries.py)
+└─ .github/workflows/ (ci.yml, release.yml)
+```
+
+**Key design choices (and why)**
+
+1. **Each download runs in its own child process** (`GetThatVid.exe --worker <job.json>`), sending progress as JSON lines on stdout.
+   - Cancel or pause kills that process and its children (ffmpeg included), so it stops instantly (fixes F09).
+   - Parallel downloads are just N processes.
+   - A crash in yt-dlp or ffmpeg can't take down the UI.
+   - Resume works through yt-dlp's `continuedl` and the `.part` files it leaves.
+2. **yt-dlp lives outside the frozen exe.** It goes in `runtime/yt-dlp/<version>/`, which is put first on `sys.path` by `ytdlp_runtime.py`, with the bundled copy as the fallback. The app can then update yt-dlp in seconds without a reinstall (D6).
+3. **`core/` has no Qt imports.** Format selection, naming, presets and error mapping are pure functions with fixture tests, which is where the old bugs lived.
+4. **SQLite is the source of truth** for the queue and history (D9). The UI is a view of it, so a crash or restart loses nothing.
+
+---
+
+## 4. Milestones
+
+### M0 — Foundation
+**Goal:** a clean repo the rest of the plan builds on. **Exit:** `git log` has an initial commit, CI is green on an empty test, `python -m getthatvid` opens a blank window.
+
+- **M0.1 Initialise the repo and clean up** · S · *Fixes F22*
+  - Files: `.gitignore`, `LICENSE` (GPL-3.0), move `app.py` to `legacy/app_tk.py` (reference only), delete `files.zip` and `__pycache__/`.
+  - Do: `git init`, set `main` as the default branch, make the first commit, then create the **public** repo `muizzusman/get-that-vid` with `gh repo create` and push (D20). Turn on branch protection for `main` (CI must pass).
+  - Done when: `git status` is clean and the repo is pushed.
+- **M0.2 Project skeleton** · S · *Depends M0.1*
+  - Files: `pyproject.toml`, the `src/getthatvid/` package, `__main__.py`.
+  - Do: src layout, version `0.1.0.dev0` in one place, ruff config (lint and format), pytest config.
+  - Done when: `python -m getthatvid` shows an empty "Get That Vid" Qt window, and `ruff check` and `pytest` both pass.
+- **M0.3 Dependencies and environment** · S · *Fixes F01 (dev side), F20*
+  - Do: rebuild `.venv` on 3.14. Runtime deps: `PySide6-Essentials`, `yt-dlp[default]` (includes `yt-dlp-ejs`), `sentry-sdk`, `platformdirs`. Dev deps: `pytest`, `pytest-qt`, `ruff`, `pyinstaller`. Keep a UTF-8 lock via `pip-compile` or `uv`. Delete the old `requirements.txt`.
+  - Done when: `python -c "import yt_dlp_ejs, PySide6"` works, and a probe of a known video lists formats above 1080p with no "JS challenge" warning.
+- **M0.4 CI** · S · *Depends M0.2*
+  - Files: `.github/workflows/ci.yml`.
+  - Do: on `windows-latest` with Python 3.14, run ruff and then pytest (unit tests only), with pip caching.
+  - Done when: the CI badge is green on a PR.
+
+### M1 — Core engine (no UI)
+**Goal:** everything that decides *what* to download and *how* is correct, tested and has no Qt. **Exit:** ≥90% line coverage on `core/` (excluding the worker); every audit finding marked → M1 has a test that would catch it coming back.
+
+- **M1.1 Paths and settings** · S · *Fixes F17*
+  - Do: use `platformdirs` for `%LOCALAPPDATA%\GetThatVid`. A typed `Settings` dataclass: download folder (default: the Windows Downloads Known Folder, D26), playlist delay (2–5 s random, on, D23), theme (system/dark/light), filename template, parallel count (2), clipboard watch, tray behaviour, cookies source, telemetry consent, update channel. Save atomically (temp file, then `os.replace`), log errors instead of swallowing them, and move settings forward between versions.
+  - Done when: tests show that a corrupt file falls back to defaults with a warning, that unknown keys are kept, and that a save interrupted halfway leaves the old file intact.
+- **M1.2 Locating binaries** · S · *Fixes F01*
+  - Do: find `ffmpeg.exe`, `ffprobe.exe` and `deno.exe` in this order: the bundled `bin/` folder, then a dev override setting, then PATH. Read their versions. Always pass `ffmpeg_location` and `js_runtimes={"deno": {"path": …}}` to yt-dlp.
+  - Done when: a unit test with fake folders checks the lookup order, and `getthatvid --diagnose` prints all three versions.
+- **M1.3 URL handling and metadata fetch** · M · *Fixes F07, D1, D3*
+  - Do: `urls.py` recognises watch, youtu.be, Shorts, live, embed, playlist and channel/@handle URLs. It removes tracking parameters, and for a `watch?v=…&list=…` link asks the UI "this video or the whole playlist?". `probe.py` does a single-video fetch, or a playlist/channel fetch with `extract_flat="in_playlist"` (fast) that pages through results lazily. It returns typed models and runs in a worker thread with a timeout.
+  - Done when: a URL table test with about 25 cases passes; a 500-video playlist lists in under 5 seconds (integration test, marked `network`).
+- **M1.4 Models and building the option lists** · M · *Fixes F02, F11, F15*
+  - Do: `VideoInfo` keeps its `id` and the URL it came from. A `JobSpec` stores the **video ID** (not the URL box text), so a stale fetch can't happen.
+  - Audio tracks are keyed by `(language, format_note/is_original)`, with labels like "English (original)" and "Hindi (dubbed)".
+  - Subtitles: manual ones first, then automatic captions in the original language, then a "translated (N)" group that can be searched.
+  - Done when: fixture tests using recorded `info.json` files (a multi-audio video, a video with 150 caption languages, a Short, a 4K60 HDR video) produce the expected option lists.
+- **M1.5 Building the format selector** · M · *Depends M1.4*
+  - Do: port `_build_format_selector`, keeping both earlier fixes: audio attached to every video option, and the audio selector wrapped in brackets when it contains alternatives. Pure function: `(JobSpec, VideoInfo) → str`. Playlist jobs **never use format IDs** (they differ per video); they use field filters only (`height<=`, `fps<=`, `vcodec^=`).
+  - Done when: a table-driven test covers each combination of mode (audio-only, video-only, both) × language × resolution × codec; the playlist case contains no `format_id`; and the result parses with yt-dlp's own `build_format_selector` against the fixtures and picks the expected IDs.
+- **M1.6 "Plays everywhere" output rules and the conversion step** · M · *Fixes F08, F12, D7*
+  - Rules (shown to the user as one line, e.g. "1080p · H.264 · MP4 · no re-encode"):
+    - **1080p or below:** prefer native H.264 + AAC, then MP4. No re-encode.
+    - **Above 1080p:** keep the native codec (AV1 or VP9) in **MP4**, and convert Opus audio to AAC (cheap). Never re-encode the video unless the user explicitly picks a codec in Advanced.
+    - **Explicit codec in Advanced:** re-encode only if needed, using a hardware encoder when available (`h264_nvenc`, `h264_qsv` or `h264_amf`; all three are in your ffmpeg build), otherwise a software encoder. Before starting, show an estimate ("re-encode required, slow").
+  - Port `EnsureVideoFormatPP` with `-map 0` (all streams), keeping attachments and chapters, checking codec by prefix, and swapping in a temp file at the end.
+  - Done when: integration tests on short real files confirm codec and container with `ffprobe` for each rule, and a file with two audio tracks keeps both.
+- **M1.7 Filenames** · S · *Fixes F03, F04, D11*
+  - Do: presets are `Title [id]` (default), `Title`, `Channel - Title [id]`, `Date - Title`, `Playlist/NN - Title`, or a custom template with a live preview. Clips add ` [01m23s-02m10s]`. Names are made Windows-safe (reserved names like CON/PRN, trailing dots, path length; opt in to long paths). A collision policy decides whether to skip, overwrite, or add ` (2)`.
+  - Done when: tests show two clips of one video produce two files, two videos with the same title produce two files, and a 300-character title is truncated safely.
+- **M1.8 The download worker process** · L · *Fixes F09*
+  - Do: the `--worker` entry reads a job spec, runs yt-dlp with progress hooks and postprocessor hooks, and emits JSON-lines events: `progress{phase, pct, speed, eta, bytes}`, `log`, `done{files}`, `error{ErrorInfo}`. Phases are probing, downloading video, downloading audio, merging, converting, embedding, done. Handles exit cleanly when terminated.
+  - Done when: a test runs a real worker on a 10-second video and gets ordered events; killing it during download leaves a `.part` file that a rerun resumes from (bytes don't start again from 0).
+- **M1.9 Times and display helpers** · S · *Fixes F05, F14*
+  - Do: parse `SS`, `MM:SS` and `HH:MM:SS` with fractions, check ranges, and limit to the video's duration. Display `h:mm:ss`, sizes, speed and ETA.
+  - Done when: a property test (hypothesis) shows parse(format(x)) == x, and float durations don't crash.
+- **M1.10 Plain-language errors** · M · *Fixes F16, D19*
+  - Do: map yt-dlp exceptions and messages to error codes: `PRIVATE`, `AGE_RESTRICTED` (suggest cookies), `MEMBERS_ONLY`, `GEO_BLOCKED`, `SIGN_IN_BOT_CHECK` (suggest cookies or updating yt-dlp), `RATE_LIMITED`, `LIVE_NOT_STARTED`, `UNAVAILABLE`, `FFMPEG_FAILED`, `DISK_FULL`, `NETWORK`, `UNKNOWN`. Each has a title, a plain explanation and an action button.
+  - Done when: a fixture test using real error strings collected from yt-dlp maps each one to the expected code.
+
+### M2 — Persistence and the queue engine
+**Goal:** the queue survives anything. **Exit:** you can kill the app mid-download, reopen it, press Resume, and get the correct finished file.
+
+- **M2.1 SQLite store** · M
+  - Do: tables `jobs` (spec JSON, state, progress, output paths, error, timestamps, position) and `history`. Uses WAL mode, a schema version number and a migration runner. All writes go through a single writer thread.
+  - Done when: migration tests pass, and 1,000 jobs insert in under 1 second.
+- **M2.2 Scheduler** · L · *Fixes F06, D9*
+  - Do: job states are queued, running, paused, done, failed and cancelled, with defined transitions. N worker slots (from settings), and you can drag to reorder priority. Cancel kills the worker and optionally deletes partial files. Pause kills the worker and keeps `.part` files. Resume, and retry with backoff for network errors. On startup, jobs left "running" are reset to paused. Between videos from the same playlist or channel, wait a random time within the configured delay range (D23). Single-video jobs are never delayed.
+  - Done when: unit tests of the state machine cover every transition (with a fake worker); an integration test runs 3 parallel jobs, pauses and resumes one, and cancels one.
+- **M2.3 History** · S
+  - Do: finished jobs move to history (title, channel, ID, files, size, date). Supports opening the file, showing it in the folder, re-downloading, deleting the history entry, and an optional "delete file too".
+  - Done when: tests pass.
+
+### M3 — PySide6 interface
+**Goal:** a polished app that's pleasant to use. **Exit:** every flow in the manual test script (M5.4) passes in both light and dark themes at 100% and 150% display scaling.
+
+- **M3.1 Main window and theme** · M
+  - Do: layout is a header with the URL bar, a preview card, Simple/Advanced options, a tabbed Queue/History area and a status bar. Theme follows the system with a dark/light override (Qt 6 Fusion style plus QSS tokens). High-DPI scaling, keyboard shortcuts (Ctrl+V adds a link, Del removes, Space pauses) and a single-instance lock (a second launch passes its URL to the first).
+- **M3.2 Preview card** · S
+  - Do: thumbnail, title, channel, duration, view and date info, and badges (Short, Live, 4K, HDR, multi-audio, CC).
+- **M3.3 Simple and Advanced options** · L · *Fixes F02, F13, F15*
+  - Simple presets: **Best (plays everywhere)**, **1080p**, **720p**, **480p**, **Audio · MP3**, **Audio · M4A (original quality)**, then **Download**.
+  - Advanced: resolution, fps, codec (Auto / H.264 / HEVC / VP9 / AV1), container, audio quality, audio language, subtitles (search box, embed or separate file, format), clip range with a seek preview of the thumbnail, thumbnail/metadata/chapter checkboxes, and a filename override.
+  - Controls that don't apply are hidden, not just greyed out. A one-line summary shows exactly what will happen.
+  - Options are tied to the fetched video; editing the URL clears them.
+- **M3.4 Playlist and channel picker** · M · *Fixes F07, D3*
+  - Do: a dialog with checkboxes, select all/none, filters (Shorts, longer than N minutes, title contains), shared download options, and a "put in a subfolder named after the playlist" option. Each selected video becomes its own job.
+- **M3.5 Queue view** · M · *Fixes F06*
+  - Do: a model/view table with a progress delegate (phase, percent, speed, ETA), per-row action buttons (pause/resume/cancel/retry/open), multi-select, a right-click menu, drag to reorder, "clear finished" (done, failed and cancelled), and overall progress shown in the taskbar.
+- **M3.6 History view** · S · *Depends M2.3*
+- **M3.7 Settings and first-run** · M
+  - Do: settings tabs are General, Downloads, Network/Cookies, Updates, Privacy and Advanced (binary paths, log level). The first-run wizard covers the download folder, theme, crash-report consent and clipboard watch.
+- **M3.8 Clipboard, drag-drop, tray and notifications** · M · *D10, D19*
+  - Do: watch the clipboard for YouTube links and show a non-intrusive "Add?" toast. Accept links or `.txt` URL lists dropped on the window. Tray icon with a menu, "close to tray" setting, and an "N downloading" tooltip. Windows notifications on finish or fail, with an Open button (QSystemTrayIcon messages; switch to WinRT toasts if needed).
+- **M3.9 Log viewer and diagnostics** · S · *Fixes F18*
+  - Do: a log viewer per job and for the whole app. "Copy diagnostics" collects versions, settings with private data scrubbed, and the last 200 log lines.
+
+### M4 — Feature completeness
+**Goal:** every v1 feature you asked for works end to end. **Exit:** feature checklist (5.x) all ✅.
+
+- **M4.1 Thumbnail, metadata and chapters** · S · uses yt-dlp's `EmbedThumbnail`, `FFmpegMetadata` (chapters) and `FFmpegThumbnailsConvertor` (WebP to JPG), with the order checked against M1.6.
+- **M4.2 Subtitles end to end** · S · embed for MP4 (mov_text) and MKV, save as separate SRT/VTT, and automatically switch off embedding for audio-only jobs.
+- **M4.3 Browser cookies** · M · *Fixes F16*
+  - Do: sources are none, Firefox, Chrome, Edge, Brave, or a `cookies.txt` file. Detect when Chromium's cookie database is locked or protected by app-bound encryption, and give guidance (close the browser, use Firefox, or export cookies.txt). Cookies are never stored by the app.
+- **M4.4 Live streams and premieres** · S · detect `is_live` and `was_live`. Options: "record from now" or "from the start" (`live_from_start`), or "wait for the premiere". Progress shows elapsed time instead of a percentage.
+- **M4.5 Free disk space check** · S · estimate size from `filesize` or `filesize_approx` (with a 1.1× margin for merging). Warn before starting if the destination doesn't have enough free space.
+
+### M5 — Reliability and quality
+**Goal:** problems are seen, reported and reproducible. **Exit:** test suite green in CI; a crash in a test build shows up in Sentry with no personal data.
+
+- **M5.1 Logging** · S · rotating file logs in `logs/` (5 × 2MB), with structured fields per job.
+- **M5.2 Crash reporting (opt-in)** · M · Sentry SDK, initialised only after consent. Strips usernames from paths, URLs and video IDs. Covers unhandled exceptions in Qt and in workers, and errors classed as `UNKNOWN`. Uses the Sentry free tier (D22): the DSN comes from the `SENTRY_DSN` CI secret at build time, and an empty DSN means off. No other telemetry (D25). **You need to:** create the Sentry project and add the secret before M6.4.
+- **M5.3 Tests** · M · `tests/unit` (core, store, scheduler with a fake worker), `tests/ui` with pytest-qt smoke tests, and `tests/integration` (marked `network`, run in nightly CI against a short list of stable public test videos).
+- **M5.4 Manual QA script** · S · `docs/QA.md`, a checklist of about 40 flows run before every release (fresh Windows VM, no Python).
+
+### M6 — Packaging
+**Goal:** one installer that works on a clean Windows 10/11 PC. **Exit:** on a fresh VM, install, download a 4K video with audio and subtitles, uninstall, and nothing is left behind except user data if the user chose to keep it.
+
+- **M6.1 PyInstaller one-folder build** · M · *Fixes F21* · a `.spec` file, Qt plugins trimmed to only what's used, version info resource, icon, and the `--worker` mode tested from the frozen exe.
+- **M6.2 Bundle ffmpeg and Deno** · M · *Fixes F01*
+  - Do: `packaging/fetch_binaries.py` downloads pinned **GPL** ffmpeg (BtbN or gyan build) and Deno releases, checks their SHA-256 and puts them in `bin/`. Ship `third_party/` licence texts and a written offer for the ffmpeg source (a GPL requirement).
+- **M6.3 Installer (Inno Setup)** · M
+  - Do: per-user install by default (no admin), Start-menu entry, optional desktop shortcut, optional `getthatvid://` link handler, an uninstaller that asks whether to keep user data, and a silent-install switch (used by the auto-updater).
+- **M6.4 Release build workflow** · M · pushing a `v*` tag builds, tests, packages, uploads `GetThatVid-Setup-x.y.z.exe` and `SHA256SUMS`, and drafts release notes from conventional commits.
+
+### M7 — Updates
+**Goal:** users stay working without thinking about it. **Exit:** a test release v0.9.1 → v0.9.2 updates itself on a VM, and a deliberately old yt-dlp is updated by the app.
+
+- **M7.1 yt-dlp updater** · M
+  - Do: on launch (at most once a day) and on demand, check PyPI for `yt-dlp` and `yt-dlp-ejs`. Download the wheels, check their SHA-256 against PyPI, extract to `runtime/yt-dlp/<ver>/`, and switch only after a health check passes (import and run a version probe in a worker). Keep the previous version for rollback. Settings for stable or nightly channel.
+- **M7.2 App updater** · M
+  - Do: query the GitHub Releases API (latest; prereleases opt-in). Show "What's new" from the release notes. Download the setup file, check it against the release's `SHA256SUMS`, then on confirmation close the app (pausing downloads first) and run the setup silently, which relaunches the app.
+  - Without code signing, the checksum plus HTTPS from GitHub is the trust anchor. This is documented in [risks](#7-risks).
+- **M7.3 Update settings and messages** · S · options for automatic, notify only, or off. Update failures never block the app.
+
+### M8 — Public release
+**Goal:** v1.0.0 published. **Exit:** GitHub release live, README complete, first-install experience smooth.
+
+- **M8.1 Docs** · M · README (screenshots, features, install, FAQ including the SmartScreen "More info → Run anyway" step), `CONTRIBUTING.md`, `CHANGELOG.md`, `PRIVACY.md` (what crash reports contain), and a legal disclaimer (personal use; respect copyright and YouTube's Terms; not affiliated with YouTube or Google).
+- **M8.2 Branding** · S · name "Get That Vid", an original icon drafted by Claude as SVG and exported at all ICO sizes (16–256, D24) (no YouTube logo, red play-button lookalike or "YT" mark), and a short "About" dialog with credits (yt-dlp, ffmpeg, Deno, Qt).
+- **M8.3 Release candidate** · S · tag `v1.0.0-rc1`, run M5.4 QA on Windows 10 and 11 VMs, fix, then tag `v1.0.0`.
+- **M8.4 Signing roadmap (doc only)** · S · options and costs (Azure Trusted Signing, OV certificate, SignPath free OSS signing), and where signing fits in `release.yml`.
+
+---
+
+## 5. Status board
+
+| ID | Task | Size | Status |
+|---|---|---|---|
+| M0.1 | Repo init and cleanup | S | ☐ |
+| M0.2 | Project skeleton | S | ☐ |
+| M0.3 | Dependencies and environment | S | ☐ |
+| M0.4 | CI | S | ☐ |
+| M1.1 | Paths and settings | S | ☐ |
+| M1.2 | Locating binaries | S | ☐ |
+| M1.3 | URL handling and metadata fetch | M | ☐ |
+| M1.4 | Models and option lists | M | ☐ |
+| M1.5 | Format selector | M | ☐ |
+| M1.6 | Output rules and conversion step | M | ☐ |
+| M1.7 | Filenames | S | ☐ |
+| M1.8 | Download worker process | L | ☐ |
+| M1.9 | Time and display helpers | S | ☐ |
+| M1.10 | Plain-language errors | M | ☐ |
+| M2.1 | SQLite store | M | ☐ |
+| M2.2 | Scheduler | L | ☐ |
+| M2.3 | History | S | ☐ |
+| M3.1 | Main window and theme | M | ☐ |
+| M3.2 | Preview card | S | ☐ |
+| M3.3 | Simple and Advanced options | L | ☐ |
+| M3.4 | Playlist picker | M | ☐ |
+| M3.5 | Queue view | M | ☐ |
+| M3.6 | History view | S | ☐ |
+| M3.7 | Settings and first-run | M | ☐ |
+| M3.8 | Clipboard, drag-drop, tray, notifications | M | ☐ |
+| M3.9 | Log viewer and diagnostics | S | ☐ |
+| M4.1 | Thumbnail, metadata, chapters | S | ☐ |
+| M4.2 | Subtitles end to end | S | ☐ |
+| M4.3 | Browser cookies | M | ☐ |
+| M4.4 | Live and premieres | S | ☐ |
+| M4.5 | Disk space check | S | ☐ |
+| M5.1 | Logging | S | ☐ |
+| M5.2 | Crash reporting | M | ☐ |
+| M5.3 | Test suites | M | ☐ |
+| M5.4 | Manual QA script | S | ☐ |
+| M6.1 | PyInstaller one-folder build | M | ☐ |
+| M6.2 | Bundle ffmpeg and Deno | M | ☐ |
+| M6.3 | Inno Setup installer | M | ☐ |
+| M6.4 | Release workflow | M | ☐ |
+| M7.1 | yt-dlp updater | M | ☐ |
+| M7.2 | App updater | M | ☐ |
+| M7.3 | Update settings and messages | S | ☐ |
+| M8.1 | Docs and legal | M | ☐ |
+| M8.2 | Branding | S | ☐ |
+| M8.3 | Release candidate and QA | S | ☐ |
+| M8.4 | Signing roadmap | S | ☐ |
+
+**Suggested order:** M0 → M1 (M1.8 can start after M1.5) → M2 → M3 → M4 → M5 alongside M3/M4 → M6 → M7 → M8.
+**Rough total:** about 46 tasks; about 15–20 focused working days.
+
+---
+
+## 6. Open questions
+
+All of Q1–Q8 were answered on 2026-12-06; the answers are recorded as **D20–D27** in [§1.2](#12-decisions-made-from-the-qa-on-2026-12-06).
+
+**Things only you can do** (each is needed before the task shown):
+
+| What | Needed by |
+|---|---|
+| Create a Sentry project (free tier) and add its DSN as the repo secret `SENTRY_DSN` | M6.4 |
+| Approve creating the public GitHub repo when M0.1 runs | M0.1 |
+
+---
+
+## 7. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| YouTube changes break downloads (frequent) | Users see failures | yt-dlp self-update (M7.1), errors that suggest "update yt-dlp", nightly integration test as an early warning |
+| "Sign in to confirm you're not a bot" / IP throttling | Downloads fail, especially playlists | Cookies (M4.3), polite delays (Q4), a clear error (M1.10) |
+| Unsigned exe → SmartScreen and antivirus false positives | Users drop off at install | One-folder build (fewer heuristic flags), README guidance, submit builds to Microsoft for analysis, signing roadmap (M8.4) |
+| Unsigned auto-updates could be hijacked | Security | HTTPS from GitHub only, SHA-256 check against `SHA256SUMS` from the same release, never run code from anywhere else; signing is the long-term fix |
+| Chromium cookie encryption on Windows | Cookie import fails for Chrome/Edge | Recommend Firefox or cookies.txt, detect and explain (M4.3) |
+| GPL obligations when bundling ffmpeg | Legal | GPL-3.0 app licence (D17), licences shipped, source offer, pinned build provenance (M6.2) |
+| Trademark ("YouTube"/"YT" naming or logo) | Takedown or store rejection | Name "Get That Vid" (D12), original icon, disclaimer (M8.1/M8.2) |
+| PySide6 / PyInstaller on Python 3.14 is newer | Build quirks | Confirmed PySide6 6.12.1 abi3 wheel works on cp314; fall back to 3.13 if PyInstaller hooks misbehave |

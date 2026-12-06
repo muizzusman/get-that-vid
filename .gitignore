@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build output
+build/
+dist/
+*.spec.bak
+packaging/bin/
+
+# Local user settings (the app stores real settings in %LOCALAPPDATA%)
+config.json
+
+# Media and partial downloads produced while testing
+*.part
+*.ytdl
+*.mp4
+*.mkv
+*.webm
+*.m4a
+*.mp3
+*.opus
+
+# Binaries fetched for packaging (never committed)
+ffmpeg.exe
+ffprobe.exe
+deno.exe
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Claude Code local settings
+.claude/settings.local.json
