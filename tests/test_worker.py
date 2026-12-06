@@ -183,6 +183,7 @@ def test_worker_events_are_ordered_and_file_is_made(server, media, tmp_path):
     order = [p for i, p in enumerate(phases) if i == 0 or phases[i - 1] != p]
     assert order == ["downloading_video", "downloading_audio", "merging", "converting", "done"]
     files = events[-1]["files"]
+    assert events[-1]["channel"] == "Local channel"
     assert files == [str((out / "Local test [abcdefghijk].mp4").resolve())]
     assert Path(files[0]).stat().st_size > 0
     assert not list(out.glob("*.part")) and not list(out.glob("*.f1*"))

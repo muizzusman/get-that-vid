@@ -115,6 +115,6 @@ def make_info(
         )  # fmt: skip
     return {
         "_type": "video", "id": video_id, "title": title, "formats": formats,
-        "extractor": "youtube", "extractor_key": "Youtube",
+        "extractor": "youtube", "extractor_key": "Youtube", "channel": "Local channel",
         "webpage_url": f"https://www.youtube.com/watch?v={video_id}", "duration": 2,
     }  # fmt: skip
