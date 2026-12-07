@@ -139,12 +139,21 @@ QScrollArea#advancedScroll, QWidget#advancedBody, QScrollArea#simpleScroll,
 QWidget#simpleBody { background: transparent; }
 QListWidget { border: 1px solid @border; border-radius: 6px; }
 QCheckBox, QRadioButton { spacing: 6px; }
-QCheckBox::indicator, QRadioButton::indicator {
+QComboBox { padding-right: 24px; }
+QComboBox::drop-down { border: none; width: 22px; subcontrol-position: center right; }
+QComboBox::down-arrow { image: url(@chevron); width: 10px; height: 10px; }
+QComboBox QAbstractItemView {
+    background: @surface; border: 1px solid @border; selection-background-color: @selection;
+    selection-color: @text; outline: none;
+}
+QCheckBox::indicator, QRadioButton::indicator, QTreeView::indicator, QListView::indicator {
     width: 14px; height: 14px; border: 1px solid @text_muted; background: @surface;
 }
-QCheckBox::indicator { border-radius: 3px; }
+QCheckBox::indicator, QTreeView::indicator, QListView::indicator { border-radius: 3px; }
 QRadioButton::indicator { border-radius: 8px; }
-QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@check); }
+QCheckBox::indicator:checked, QTreeView::indicator:checked, QListView::indicator:checked {
+    background: @accent; border-color: @accent; image: url(@check);
+}
 QRadioButton::indicator:checked {
     background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
         stop:0 @on_accent, stop:0.35 @on_accent, stop:0.45 @accent, stop:1 @accent);
@@ -152,7 +161,6 @@ QRadioButton::indicator:checked {
 }
 QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { background: @surface_alt; }
-QListView::indicator { width: 14px; height: 14px; }
 QPushButton[role="segment"] { border-radius: 0; padding: 5px 14px; }
 QPushButton[role="segment"]:checked {
     background: @accent; color: @on_accent; border-color: @accent;
@@ -202,6 +210,7 @@ def stylesheet(tokens: Tokens) -> str:
     # The tick drawn on checked boxes, in the theme's on-accent colour.
     variant = "dark" if tokens is DARK else "light"
     values["check"] = (ASSETS / f"check-{variant}.svg").as_posix()
+    values["chevron"] = (ASSETS / f"chevron-{variant}.svg").as_posix()
     return _TOKEN_RE.sub(lambda m: values[m.group(1)], _QSS)
 
 

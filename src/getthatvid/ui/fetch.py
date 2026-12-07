@@ -9,14 +9,17 @@ pasting a second link while the first is loading never shows the first (F02).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
-from typing import Any
+import threading
+import time
+from collections.abc import Callable, Iterator
+from typing import Any, Protocol
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from getthatvid.core.errors import ErrorInfo, classify
-from getthatvid.core.models import VideoInfo
+from getthatvid.core.models import PlaylistEntry, PlaylistHeader, VideoInfo
 from getthatvid.core.options import VideoOptions, build_options
+from getthatvid.core.probe import ProbeCancelled
 from getthatvid.core.urls import YouTubeUrl
 
 log = logging.getLogger(__name__)
@@ -83,3 +86,127 @@ def default_probe(base_opts: dict[str, Any]) -> Probe:
     from getthatvid.core.probe import probe_video
 
     return lambda url: probe_video(url, base_opts)
+
+
+# --- playlists and channels (M3.4) ----------------------------------------------------
+
+BATCH_SIZE = 25
+BATCH_SECONDS = 0.25
+
+
+class _Listing(Protocol):
+    header: PlaylistHeader
+
+    def __iter__(self) -> Iterator[PlaylistEntry]: ...
+    def __enter__(self) -> _Listing: ...
+    def __exit__(self, *exc: object) -> None: ...
+
+
+Lister = Callable[[YouTubeUrl, threading.Event], _Listing]
+
+
+class _ListJob(QRunnable):
+    def __init__(
+        self, fetcher: PlaylistFetcher, url: YouTubeUrl, token: int, cancel: threading.Event
+    ) -> None:
+        super().__init__()
+        self._fetcher, self._url, self._token, self._cancel = fetcher, url, token, cancel
+
+    def run(self) -> None:
+        f, token = self._fetcher, self._token
+        try:
+            with f.lister(self._url, self._cancel) as listing:
+                f._header.emit(token, listing.header)
+                batch: list[PlaylistEntry] = []
+                last = time.monotonic()
+                for entry in listing:
+                    batch.append(entry)
+                    if len(batch) >= BATCH_SIZE or time.monotonic() - last >= BATCH_SECONDS:
+                        f._entries.emit(token, batch)
+                        batch, last = [], time.monotonic()
+                    if self._cancel.is_set():
+                        return
+                if batch:
+                    f._entries.emit(token, batch)
+        except ProbeCancelled:
+            return
+        except Exception as exc:
+            log.info("Listing %s failed: %s", self._url.canonical_url, exc)
+            f._failed.emit(token, classify(exc))
+            return
+        f._finished.emit(token)
+
+
+class PlaylistFetcher(QObject):
+    """Lists a playlist or channel tab in the background, a batch at a time.
+
+    ``start(url)`` -> ``header_ready(token, PlaylistHeader)``, then
+    ``entries_found(token, [PlaylistEntry, ...])`` as pages arrive, then
+    ``finished(token)`` or ``failed(token, ErrorInfo)``. Only the newest
+    listing is answered; ``cancel()`` stops it.
+    """
+
+    header_ready = Signal(int, object)
+    entries_found = Signal(int, list)
+    finished = Signal(int)
+    failed = Signal(int, object)
+    _header = Signal(int, object)
+    _entries = Signal(int, list)
+    _finished = Signal(int)
+    _failed = Signal(int, object)
+
+    def __init__(self, lister: Lister, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.lister = lister
+        self._pool = QThreadPool(self)
+        self._pool.setMaxThreadCount(1)
+        self._token = 0
+        self._cancel = threading.Event()
+        # Bound slots, not lambdas: a lambda holding self makes a reference
+        # cycle PySide can crash on when it's collected.
+        self._header.connect(self._on_header)
+        self._entries.connect(self._on_entries)
+        self._finished.connect(self._on_finished)
+        self._failed.connect(self._on_failed)
+
+    @property
+    def token(self) -> int:
+        return self._token
+
+    def start(self, url: YouTubeUrl) -> int:
+        self.cancel()
+        self._cancel = threading.Event()
+        self._pool.start(_ListJob(self, url, self._token, self._cancel))
+        return self._token
+
+    def cancel(self) -> None:
+        self._cancel.set()
+        self._token += 1
+
+    def wait(self, ms: int = 30_000) -> bool:
+        return self._pool.waitForDone(ms)
+
+    def _on_header(self, token: int, header: PlaylistHeader) -> None:
+        if token == self._token:
+            self.header_ready.emit(token, header)
+
+    def _on_entries(self, token: int, entries: list[PlaylistEntry]) -> None:
+        if token == self._token:
+            self.entries_found.emit(token, entries)
+
+    def _on_finished(self, token: int) -> None:
+        if token == self._token:
+            self.finished.emit(token)
+
+    def _on_failed(self, token: int, error: ErrorInfo) -> None:
+        if token == self._token:
+            self.failed.emit(token, error)
+
+
+def default_lister(base_opts: dict[str, Any]) -> Lister:
+    from getthatvid.core.picker import listing_limit
+    from getthatvid.core.probe import list_playlist
+
+    return lambda url, cancel: list_playlist(
+        url, base_opts, cancel=cancel, limit=listing_limit(url.playlist_id)
+    )

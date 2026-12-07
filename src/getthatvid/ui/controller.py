@@ -7,7 +7,10 @@
   Editing the link afterwards clears the options, so they can never be
   applied to a different video than the one shown (F02).
 
-Later milestones add the playlist picker (M3.4) and the queue view (M3.5).
+* M3.4: a playlist or channel link opens the picker, which fills in while
+  the listing arrives; each picked video is queued as its own job (D3).
+
+The queue view comes in M3.5.
 """
 
 from __future__ import annotations
@@ -17,25 +20,37 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject
 
 from getthatvid.core.errors import ErrorInfo
+from getthatvid.core.filenames import DEFAULT_TEMPLATE
 from getthatvid.core.jobspec import JobSpec
 from getthatvid.core.models import VideoInfo
 from getthatvid.core.options import VideoOptions
+from getthatvid.core.picker import listing_limit
 from getthatvid.core.urls import UrlKind, YouTubeUrl, parse_youtube_url
-from getthatvid.ui.fetch import VideoFetcher
+from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher
 from getthatvid.ui.main_window import MainWindow
 from getthatvid.ui.options_panel import OptionsPanel
+from getthatvid.ui.playlist_picker import PlaylistPicker
 
 Enqueue = Callable[[JobSpec], None]
 
 
 class MainController(QObject):
     def __init__(
-        self, window: MainWindow, fetcher: VideoFetcher, enqueue: Enqueue | None = None
+        self,
+        window: MainWindow,
+        fetcher: VideoFetcher,
+        enqueue: Enqueue | None = None,
+        *,
+        lister: PlaylistFetcher | None = None,
+        filename_template: Callable[[], str] = lambda: DEFAULT_TEMPLATE,
     ) -> None:
         super().__init__(window)
         self.window = window
         self.fetcher = fetcher
         self.enqueue = enqueue
+        self.lister = lister
+        self.filename_template = filename_template
+        self.picker: PlaylistPicker | None = None
         self.info: VideoInfo | None = None
         self.options: VideoOptions | None = None
         self.panel = OptionsPanel(lambda: window.mode, self)
@@ -46,18 +61,18 @@ class MainController(QObject):
         fetcher.fetched.connect(self._fetched)
         fetcher.failed.connect(self._failed)
         self.panel.download_requested.connect(self._download)
+        if lister is not None:
+            lister.header_ready.connect(self._list_header)
+            lister.entries_found.connect(self._list_entries)
+            lister.finished.connect(self._list_finished)
+            lister.failed.connect(self._list_failed)
 
     def open(self, url: YouTubeUrl) -> None:
         self.info = self.options = None
         self.panel.clear()
         if url.kind is not UrlKind.VIDEO:
             self.fetcher.cancel()
-            what = "playlist" if url.kind is UrlKind.PLAYLIST else "channel"
-            self.window.preview.show_notice(
-                f"This is a {what} link",
-                f"Choosing videos from a {what} isn't available yet. "
-                "Paste a link to a single video for now.",
-            )
+            self.open_list(url)
             return
         self.window.preview.show_loading(url.canonical_url)
         self.window.statusBar().showMessage("Looking up the video…")
@@ -86,11 +101,83 @@ class MainController(QObject):
             self.panel.clear()
 
     def _download(self, spec: JobSpec) -> None:
+        if self._enqueue_all([spec]):
+            self.window.statusBar().showMessage(f"Added to the queue: {spec.title}", 6_000)
+
+    def _enqueue_all(self, specs: list[JobSpec]) -> bool:
         if self.enqueue is None:
-            return
+            return False
         try:
-            self.enqueue(spec)
+            for spec in specs:
+                self.enqueue(spec)
         except Exception as exc:  # e.g. the queue database can't be written
             self.window.statusBar().showMessage(f"Couldn't add the download: {exc}", 10_000)
+            return False
+        return True
+
+    # --- playlists and channels (M3.4) -------------------------------------------------
+
+    def open_list(self, url: YouTubeUrl) -> None:
+        what = "playlist" if url.kind is UrlKind.PLAYLIST else "channel"
+        if self.lister is None:
+            self.window.preview.show_notice(
+                f"This is a {what} link", f"Choosing videos from a {what} isn't available here."
+            )
             return
-        self.window.statusBar().showMessage(f"Added to the queue: {spec.title}", 6_000)
+        self._close_picker()
+        self.window.preview.show_notice(
+            f"This is a {what} link", "Choose the videos you want in the window that opened."
+        )
+        picker = PlaylistPicker(
+            what,
+            base_template=self.filename_template(),
+            limit=listing_limit(url.playlist_id),
+            parent=self.window,
+        )
+        picker.accepted.connect(self._picked)
+        picker.finished.connect(self._picker_closed)
+        self.picker = picker
+        self.lister.start(url)
+        picker.open()
+
+    def _list_header(self, _token: int, header: object) -> None:
+        if self.picker is not None:
+            self.picker.set_header(header)  # type: ignore[arg-type]
+
+    def _list_entries(self, _token: int, entries: list) -> None:
+        if self.picker is not None:
+            self.picker.add_entries(entries)
+
+    def _list_finished(self, _token: int) -> None:
+        if self.picker is not None:
+            self.picker.set_finished()
+
+    def _list_failed(self, _token: int, error: ErrorInfo) -> None:
+        if self.picker is not None:
+            self.picker.set_error(error)
+
+    def _picked(self) -> None:
+        picker = self.sender()
+        if not isinstance(picker, PlaylistPicker):
+            return
+        jobs = picker.jobs()
+        if jobs and self._enqueue_all(jobs):
+            n = len(jobs)
+            where = picker.header.title if picker.header else f"the {picker.kind}"
+            self.window.statusBar().showMessage(
+                f"Added {n} video{'s' if n != 1 else ''} from {where} to the queue", 8_000
+            )
+
+    def _picker_closed(self, _result: int) -> None:
+        picker = self.sender()
+        if picker is self.picker:
+            self._close_picker()
+
+    def _close_picker(self) -> None:
+        if self.lister is not None:
+            self.lister.cancel()  # stop listing; nobody is looking
+        if self.picker is not None:
+            picker, self.picker = self.picker, None
+            if picker.isVisible():
+                picker.reject()
+            picker.deleteLater()

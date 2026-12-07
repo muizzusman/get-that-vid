@@ -322,6 +322,15 @@ get-that-vid/
     - Checked by eye in light and dark with fixtures and real videos, and end to end in the real app: Download on "Me at the zoo" saved the MP4 (plan said about 725 KB; the file is 744 KB).
 - **M3.4 Playlist and channel picker** · M · *Fixes F07, D3*
   - Do: a dialog with checkboxes, select all/none, filters (Shorts, longer than N minutes, title contains), shared download options, and a "put in a subfolder named after the playlist" option. Each selected video becomes its own job.
+  - Result (2026-12-07): `core/picker.py` (no Qt), `ui/playlist_picker.py` and `PlaylistFetcher` in `ui/fetch.py`, wired up in `ui/controller.py` and `app.py`. 33 new tests in `test_picker.py` and `test_ui_picker.py`.
+    - A playlist or channel link opens the picker straight away. It fills in while the flat listing arrives (batches of 25 or every 0.25 s, "Loading… 120 found so far"), and closing it stops the listing. Channel links list the Videos tab; listings stop at 5000 entries, and YouTube Mixes (endless) at 100.
+    - Every downloadable video starts ticked. Private, deleted, members-only and not-yet-started videos are listed greyed out with the reason, and never queued.
+    - Filters hide rows, and hidden rows aren't downloaded: longer than N minutes (unknown lengths don't pass), title contains, and Hide Shorts. Flat playlist listings don't say which entries are Shorts (only channel Shorts tabs do), so Hide Shorts appears only when the listing marks some. Select all/none act on the rows shown. The count line gives the total length and how many rows the filters hide.
+    - Shared options are the Simple presets (`choices.preset_choices`, now shared with M3.3). They name no format, track or subtitle IDs, so each video picks its own formats at download time (F07). Each picked video becomes its own job with the playlist ID, title and index (D3, and the D23 delay applies).
+    - "Put them in a folder named …" (on by default) puts `%(playlist_title)s/` in front of the user's usual file-name template.
+    - Also fixed: combo-box arrows and spin-box buttons rendered as odd brackets (M3.1's stylesheet); combos now draw a themed chevron SVG and the minutes box has no spin buttons. Tree and list checkboxes use the themed indicator.
+    - Checked by eye in light and dark on a real 14-video playlist and a 96-entry channel Shorts tab, and end to end in the real app: one Short picked from the Shorts tab at 480p was saved as `Blender Studio - Shorts\Clay Pencil Showcase： Bowie Unleashed [21VNDhYRoIs].mp4`.
+    - Not done here: a video link that also names a playlist (`watch?v=…&list=…`) shows the video only; there's no "choose from its playlist" button yet.
 - **M3.5 Queue view** · M · *Fixes F06*
   - Do: a model/view table with a progress delegate (phase, percent, speed, ETA), per-row action buttons (pause/resume/cancel/retry/open), multi-select, a right-click menu, drag to reorder, "clear finished" (done, failed and cancelled), and overall progress shown in the taskbar.
 - **M3.6 History view** · S · *Depends M2.3*
@@ -405,7 +414,7 @@ get-that-vid/
 | M3.1 | Main window and theme | M | ☑ 2026-12-07 |
 | M3.2 | Preview card | S | ☑ 2026-12-07 |
 | M3.3 | Simple and Advanced options | L | ☑ 2026-12-07 |
-| M3.4 | Playlist picker | M | ☐ |
+| M3.4 | Playlist picker | M | ☑ 2026-12-07 |
 | M3.5 | Queue view | M | ☐ |
 | M3.6 | History view | S | ☐ |
 | M3.7 | Settings and first-run | M | ☐ |
