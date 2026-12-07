@@ -40,7 +40,7 @@ def create_app(argv: list[str] | None = None) -> QApplication:
 
 
 def run_gui(initial_url: str | None = None) -> int:
-    from getthatvid.config import load_settings
+    from getthatvid.config import load_settings, save_settings
     from getthatvid.core.binaries import find_binaries
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
@@ -49,9 +49,11 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.services.store import Store
     from getthatvid.ui.controller import MainController
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
+    from getthatvid.ui.first_run import FirstRunDialog, needs_first_run
     from getthatvid.ui.history_view import HistoryModel, attach_history
     from getthatvid.ui.queue_model import QueueBridge, QueueModel, overall
     from getthatvid.ui.queue_view import attach_queue
+    from getthatvid.ui.settings_dialog import SettingsController
     from getthatvid.ui.taskbar import TaskbarProgress
     from getthatvid.ui.theme import ThemeManager
 
@@ -63,7 +65,7 @@ def run_gui(initial_url: str | None = None) -> int:
         return 0
 
     settings = load_settings(paths.settings_file)
-    ThemeManager(app, settings.theme)
+    themes = ThemeManager(app, settings.theme)
     window = MainWindow()
     binaries = find_binaries(
         Path(settings.binaries_dir) if settings.binaries_dir else None, probe_versions=False
@@ -102,7 +104,18 @@ def run_gui(initial_url: str | None = None) -> int:
             window.open_url(url)
 
     instance.message_received.connect(on_message)
+    prefs = SettingsController(
+        window,
+        settings,
+        lambda s: save_settings(s, paths.settings_file),
+        apply_theme=themes.apply,
+    )
+    prefs.applied.connect(lambda _s: scheduler.settings_changed())
     window.show()
+    if needs_first_run(settings):
+        welcome = FirstRunDialog(settings, window, preview_theme=themes.apply)
+        welcome.exec()  # closing it counts as "Get started" (crash reports stay off)
+        prefs.apply(welcome.settings())
     queue.taskbar = TaskbarProgress(int(window.winId()))
     queue._totals(overall(model.rows))
     if initial_url:

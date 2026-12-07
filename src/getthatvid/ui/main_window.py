@@ -85,6 +85,7 @@ class MainWindow(QMainWindow):
     url_submitted = Signal(object)  # YouTubeUrl
     remove_requested = Signal()  # Del in the queue/history area
     pause_toggle_requested = Signal()  # Space in the queue area
+    settings_requested = Signal()  # the Settings button or Ctrl+,
 
     def __init__(self) -> None:
         super().__init__()
@@ -150,6 +151,11 @@ class MainWindow(QMainWindow):
         self.get_button.setToolTip("Look up the link (Enter)")
         self.get_button.clicked.connect(self.submit_url)
         row.addWidget(self.get_button)
+
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setToolTip("Settings (Ctrl+,)")
+        self.settings_button.clicked.connect(self.settings_requested)
+        row.addWidget(self.settings_button)
         return row
 
     def _build_video_area(self) -> QWidget:
@@ -237,7 +243,15 @@ class MainWindow(QMainWindow):
         pause = QShortcut(QKeySequence(Qt.Key.Key_Space), self.jobs_tabs)
         pause.setContext(ctx)
         pause.activated.connect(self.pause_toggle_requested)
-        self.shortcuts = {"paste": paste, "focus_url": focus, "remove": remove, "pause": pause}
+        settings = QShortcut(QKeySequence("Ctrl+,"), self)
+        settings.activated.connect(self.settings_requested)
+        self.shortcuts = {
+            "paste": paste,
+            "focus_url": focus,
+            "remove": remove,
+            "pause": pause,
+            "settings": settings,
+        }
 
     # --- link handling ------------------------------------------------------------------
 
