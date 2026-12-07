@@ -288,6 +288,10 @@ class Scheduler:
     def __exit__(self, *exc: object) -> None:
         self.shutdown()
 
+    def settings_changed(self) -> None:
+        """Settings were edited: look again (e.g. more downloads at once may start now)."""
+        self._wake()
+
     @property
     def held(self) -> bool:
         """True after ``pause_all()`` until ``resume_all()``: nothing new starts."""

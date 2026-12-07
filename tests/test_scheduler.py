@@ -386,7 +386,7 @@ def test_parallel_slots_follow_settings(env):
     time.sleep(0.1)
     assert state(env, c) is Q
     env.settings.parallel_downloads = 3
-    s.move(c)  # any queue change wakes the scheduler; settings are read every time
+    s.settings_changed()  # settings are read on every pass; this starts one
     env.fakes.worker(c)
     env.fakes.worker(a).succeed()
     wait_state(env, a, D)

@@ -354,6 +354,14 @@ get-that-vid/
     - Checked by eye in light and dark (including a moved file and a search with no results), and end to end: "Me at the zoo" downloaded through the real worker appeared at the top of the history with its channel and size.
 - **M3.7 Settings and first-run** · M
   - Do: settings tabs are General, Downloads, Network/Cookies, Updates, Privacy and Advanced (binary paths, log level). The first-run wizard covers the download folder, theme, crash-report consent and clipboard watch.
+  - Result (2026-12-07): `ui/settings_dialog.py` (dialog and `SettingsController`) and `ui/first_run.py`, wired up in `app.py`; a Settings button in the header and Ctrl+, open it. 16 new tests in `test_ui_settings.py`.
+    - Tabs: **General** (look, clipboard watch, close to tray, notifications), **Downloads** (folder with Browse/"Use Downloads", file-name presets or a custom template with a live example and plain-language errors, "if the file exists", downloads at once, the playlist pause range), **Cookies** (a browser or a cookies.txt file, with why you'd want it), **Updates** (yt-dlp auto-update, app updates, stable or pre-release), **Privacy** (crash reports, with exactly what's sent) and **Advanced** (programs folder, log detail).
+    - The dialog edits a copy. Save is disabled while something is wrong (bad template, pause range reversed, cookies file not chosen), with the reason in its tooltip. Restore Defaults resets everything except the crash-report answer.
+    - Save applies in place (`apply_to`), so the scheduler sees the new values on its next pass. The theme switches at once, and the new `Scheduler.settings_changed()` wakes the scheduler, so raising "downloads at once" starts waiting jobs straight away. The status bar confirms, says when a restart is needed (programs folder), and says so if the file couldn't be written.
+    - Saved now but used later: cookies (M4.3), log detail (M5.1), crash reports (M5.2), updates (M6), and tray, notifications and clipboard watch (M3.8).
+    - First run is a single welcome screen rather than a multi-step wizard; four questions fit on one page. It covers the download folder, look (previewed as you pick), clipboard watch and crash reports. It shows while `crash_reports` is still unanswered. Crash reports stay off unless ticked, and closing the window counts as "Get started" with what's shown, so it never asks twice.
+    - Also fixed: combo boxes hand StrEnum values back as plain strings, so the dialog converts them (`chosen()`).
+    - Checked by eye in light and dark (every tab, the welcome screen, the header), and by launching the real app with an empty `GETTHATVID_HOME`: the welcome appeared and the choices were saved.
 - **M3.8 Clipboard, drag-drop, tray and notifications** · M · *D10, D19*
   - Do: watch the clipboard for YouTube links and show a non-intrusive "Add?" toast. Accept links or `.txt` URL lists dropped on the window. Tray icon with a menu, "close to tray" setting, and an "N downloading" tooltip. Windows notifications on finish or fail, with an Open button (QSystemTrayIcon messages; switch to WinRT toasts if needed).
 - **M3.9 Log viewer and diagnostics** · S · *Fixes F18*
@@ -435,7 +443,7 @@ get-that-vid/
 | M3.4 | Playlist picker | M | ☑ 2026-12-07 |
 | M3.5 | Queue view | M | ☑ 2026-12-07 |
 | M3.6 | History view | S | ☑ 2026-12-07 |
-| M3.7 | Settings and first-run | M | ☐ |
+| M3.7 | Settings and first-run | M | ☑ 2026-12-07 |
 | M3.8 | Clipboard, drag-drop, tray, notifications | M | ☐ |
 | M3.9 | Log viewer and diagnostics | S | ☐ |
 | M4.1 | Thumbnail, metadata, chapters | S | ☐ |
