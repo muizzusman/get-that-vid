@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=argparse.SUPPRESS,  # internal: one download per process (M1.8)
     )
     parser.add_argument(
-        "url", nargs="?", help="optional YouTube link to open on start (wired up in M3.1)"
+        "url", nargs="?", help="a YouTube link to open (handed to the running copy if there is one)"
     )
     return parser
 

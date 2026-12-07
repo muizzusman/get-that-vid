@@ -291,8 +291,21 @@ get-that-vid/
 
 - **M3.1 Main window and theme** · M
   - Do: layout is a header with the URL bar, a preview card, Simple/Advanced options, a tabbed Queue/History area and a status bar. Theme follows the system with a dark/light override (Qt 6 Fusion style plus QSS tokens). High-DPI scaling, keyboard shortcuts (Ctrl+V adds a link, Del removes, Space pauses) and a single-instance lock (a second launch passes its URL to the first).
+  - Result (2026-12-07): `ui/main_window.py`, `ui/theme.py` and `instance.py`, with `app.py` wiring them together. 26 new tests in `test_ui_main_window.py`.
+    - Layout: header (name, URL bar, Paste, Get video), a line for link errors, a splitter with the preview card beside the Simple/Advanced card, the Queue/History tabs, and a status bar ("2 downloading · 3 queued" / "Idle"). Each area shows an empty state until M3.2/M3.3/M3.5/M3.6 put their widgets in with `set_preview_widget`, `set_options_widgets`, `set_queue_widget` and `set_history_widget`. The window only parses links (`url_submitted(YouTubeUrl)`, or the plain-language `UrlError` under the bar) and emits signals; controllers do the work.
+    - Theme: one set of 13 colour tokens per theme drives the QPalette and a single QSS file. System follows Windows live (`colorSchemeChanged`); Light/Dark also call `setColorScheme`, so the Windows 11 title bar matches. Tests check WCAG AA contrast (4.5:1 for text, 3:1 for the accent on surfaces) in both themes. Widgets choose looks with properties (`role="primary"`, `muted`, `invalid`), never hard-coded colours.
+    - Shortcuts: Ctrl+V outside a text box adds the copied link, Ctrl+L jumps to the URL bar. **Del and Space work only while the Queue/History area has focus**, so Space still presses a focused button and both keys still edit text in the URL bar.
+    - High DPI: Qt 6 scales by itself; `PassThrough` rounding keeps 125%/150% exact. The minimum size is 760×480, so the window fits a 1366×768 laptop at 150%. Checked by eye at 100% and 150% in light and dark.
+    - Single instance: a named Windows mutex (`Local\GetThatVid-<hash of the app folder>`) is the lock, because two QLocalServers can listen on the same pipe name on Windows. The pipe only carries the URL. A second `getthatvid <url>` hands the URL over and exits, and the first copy comes to the front (`AllowSetForegroundWindow`) and opens it. Windows frees the mutex if the app crashes. A pipe write completes only when the reader reads it, so the sender waits until nothing is left to write rather than trusting `waitForBytesWritten`.
+    - Not done here: window size/splitter position aren't remembered yet (M3.7 settings).
 - **M3.2 Preview card** · S
   - Do: thumbnail, title, channel, duration, view and date info, and badges (Short, Live, 4K, HDR, multi-audio, CC).
+  - Result (2026-12-07): `core/preview.py` (no Qt), `ui/preview_card.py`, `ui/fetch.py` and `ui/controller.py`. 30 new tests in `test_preview.py` and `test_ui_preview.py`.
+    - Badges come from the yt-dlp info alone: LIVE / Upcoming / Was live, Short, 4K or 8K (largest video height), HDR, "N audio tracks", CC (uploaded subtitles only; auto-captions don't count) and 18+. Each has a tooltip in plain words.
+    - The card shows a 16:9 thumbnail with the duration on it, the title (cut to 3 lines, full text in a tooltip), channel and "views · date". States: empty, loading, video, notice (playlist/channel links until M3.4) and error (the M1.10 plain-language text).
+    - Thumbnails load with QNetworkAccessManager: the best few candidates are tried in turn (YouTube's 120 px grey placeholder counts as missing), the last 32 are cached, and a thumbnail that arrives after the user moved on to another link is dropped.
+    - `VideoFetcher` runs the yt-dlp probe on a worker thread so the window never freezes; only the newest request is answered.
+    - Checked by eye with real videos in light and dark.
 - **M3.3 Simple and Advanced options** · L · *Fixes F02, F13, F15*
   - Simple presets: **Best (plays everywhere)**, **1080p**, **720p**, **480p**, **Audio · MP3**, **Audio · M4A (original quality)**, then **Download**.
   - Advanced: resolution, fps, codec (Auto / H.264 / HEVC / VP9 / AV1), container, audio quality, audio language, subtitles (search box, embed or separate file, format), clip range with a seek preview of the thumbnail, thumbnail/metadata/chapter checkboxes, and a filename override.
@@ -380,8 +393,8 @@ get-that-vid/
 | M2.1 | SQLite store | M | ☑ 2026-12-06 |
 | M2.2 | Scheduler | L | ☑ 2026-12-06 |
 | M2.3 | History | S | ☑ 2026-12-06 |
-| M3.1 | Main window and theme | M | ☐ |
-| M3.2 | Preview card | S | ☐ |
+| M3.1 | Main window and theme | M | ☑ 2026-12-07 |
+| M3.2 | Preview card | S | ☑ 2026-12-07 |
 | M3.3 | Simple and Advanced options | L | ☐ |
 | M3.4 | Playlist picker | M | ☐ |
 | M3.5 | Queue view | M | ☐ |

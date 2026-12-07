@@ -1,38 +1,38 @@
-"""Qt application bootstrap.
+"""Qt application bootstrap (sweep_01.md M3.1).
 
-For now this only shows an empty main window. M3.1 replaces the placeholder
-with the real window, adds the single-instance lock and the crash handler.
+``run_gui`` makes sure only one copy runs per user: a second launch hands its
+URL to the first copy and exits. The first copy applies the theme from the
+settings and shows the main window.
 """
 
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QApplication
 
 from getthatvid import APP_ID, APP_NAME, __version__
+from getthatvid.ui.main_window import MainWindow
 
-
-class MainWindow(QMainWindow):
-    """Placeholder main window (replaced in M3.1)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setWindowTitle(APP_NAME)
-        self.resize(980, 700)
-        self.setMinimumSize(800, 560)
-        placeholder = QLabel(f"{APP_NAME} {__version__}")
-        placeholder.setObjectName("placeholder")
-        placeholder.setMargin(24)
-        self.setCentralWidget(placeholder)
+__all__ = ["MainWindow", "create_app", "run_gui"]
 
 
 def create_app(argv: list[str] | None = None) -> QApplication:
     """Return the QApplication, creating it on first use."""
     app = QApplication.instance()
     if app is None:
+        # Qt 6 scales for high DPI by itself; PassThrough keeps 125%/150%
+        # exact instead of rounding to 100%/200%.
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+        )
         app = QApplication(argv if argv is not None else sys.argv)
+    assert isinstance(app, QApplication)
     app.setApplicationName(APP_NAME)
+    app.setApplicationDisplayName(APP_NAME)
     app.setApplicationVersion(__version__)
     app.setOrganizationName(APP_ID)
     app.setStyle("Fusion")
@@ -40,9 +40,39 @@ def create_app(argv: list[str] | None = None) -> QApplication:
 
 
 def run_gui(initial_url: str | None = None) -> int:
+    from getthatvid.config import load_settings
+    from getthatvid.core.binaries import find_binaries
+    from getthatvid.instance import SingleInstance, instance_key
+    from getthatvid.paths import app_paths
+    from getthatvid.ui.controller import MainController
+    from getthatvid.ui.fetch import VideoFetcher, default_probe
+    from getthatvid.ui.theme import ThemeManager
+
     app = create_app()
+    paths = app_paths().ensure()
+    instance = SingleInstance(instance_key(paths.root))
+    if not instance.acquire():
+        instance.send(initial_url or "")
+        return 0
+
+    settings = load_settings(paths.settings_file)
+    ThemeManager(app, settings.theme)
     window = MainWindow()
+    binaries = find_binaries(
+        Path(settings.binaries_dir) if settings.binaries_dir else None, probe_versions=False
+    )
+    MainController(window, VideoFetcher(default_probe(binaries.ytdlp_options()), window))
+
+    def on_message(url: str) -> None:
+        window.bring_to_front()
+        if url:
+            window.open_url(url)
+
+    instance.message_received.connect(on_message)
     window.show()
-    # initial_url is accepted now so the CLI is stable; used from M3.1.
-    del initial_url
-    return app.exec()
+    if initial_url:
+        window.open_url(initial_url)
+    try:
+        return app.exec()
+    finally:
+        instance.close()
