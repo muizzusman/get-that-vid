@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, fields
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
@@ -124,6 +125,34 @@ QPushButton[role="primary"]:hover { background: @accent_hover; border-color: @ac
 QPushButton[role="primary"]:disabled {
     background: @surface_alt; color: @text_muted; border-color: @border;
 }
+QPushButton[role="choice"] { text-align: left; padding: 8px 12px; }
+QPushButton[role="choice"]:checked {
+    background: @selection; border: 1px solid @accent; font-weight: 600;
+}
+QLabel#optionsSection {
+    color: @text_muted; font-size: 9pt; font-weight: 600; padding-top: 4px;
+}
+QLabel#planSummary { color: @text; }
+QWidget#optionsFooter { border-top: 1px solid @border; }
+QLabel#seekPreview { background: @surface_alt; border-radius: 6px; }
+QScrollArea#advancedScroll, QWidget#advancedBody, QScrollArea#simpleScroll,
+QWidget#simpleBody { background: transparent; }
+QListWidget { border: 1px solid @border; border-radius: 6px; }
+QCheckBox, QRadioButton { spacing: 6px; }
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 14px; height: 14px; border: 1px solid @text_muted; background: @surface;
+}
+QCheckBox::indicator { border-radius: 3px; }
+QRadioButton::indicator { border-radius: 8px; }
+QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@check); }
+QRadioButton::indicator:checked {
+    background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+        stop:0 @on_accent, stop:0.35 @on_accent, stop:0.45 @accent, stop:1 @accent);
+    border-color: @accent;
+}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: @accent; }
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled { background: @surface_alt; }
+QListView::indicator { width: 14px; height: 14px; }
 QPushButton[role="segment"] { border-radius: 0; padding: 5px 14px; }
 QPushButton[role="segment"]:checked {
     background: @accent; color: @on_accent; border-color: @accent;
@@ -165,8 +194,14 @@ QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
 _TOKEN_RE = re.compile(r"@([a-z_]+)")
 
 
+ASSETS = Path(__file__).with_name("assets")
+
+
 def stylesheet(tokens: Tokens) -> str:
     values = {f.name: getattr(tokens, f.name) for f in fields(tokens)}
+    # The tick drawn on checked boxes, in the theme's on-accent colour.
+    variant = "dark" if tokens is DARK else "light"
+    values["check"] = (ASSETS / f"check-{variant}.svg").as_posix()
     return _TOKEN_RE.sub(lambda m: values[m.group(1)], _QSS)
 
 

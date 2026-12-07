@@ -110,9 +110,11 @@ class MainWindow(QMainWindow):
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(self._build_video_area())
         self.splitter.addWidget(self._build_jobs_area())
-        self.splitter.setStretchFactor(0, 0)
-        self.splitter.setStretchFactor(1, 1)
-        self.splitter.setSizes([330, 400])
+        # The video area gets the extra height: Advanced options need room, and
+        # the queue is usually a few rows.
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setSizes([420, 300])
         root.addWidget(self.splitter, 1)
 
         self._build_status_bar()
@@ -290,13 +292,19 @@ class MainWindow(QMainWindow):
     def set_preview_widget(self, widget: QWidget) -> None:
         self._replace(self.preview_card, widget)
 
-    def set_options_widgets(self, simple: QWidget, advanced: QWidget) -> None:
+    def set_options_widgets(
+        self, simple: QWidget, advanced: QWidget, footer: QWidget | None = None
+    ) -> None:
+        """Put the Simple and Advanced pages in, plus an optional *footer* shown
+        under both (M3.3: the plan line and the Download button)."""
         for idx, w in ((SIMPLE, simple), (ADVANCED, advanced)):
             old = self.options_stack.widget(idx)
             self.options_stack.insertWidget(idx, w)
             self.options_stack.removeWidget(old)
             old.deleteLater()
         self.options_stack.setCurrentIndex(self.mode_group.checkedId())
+        if footer is not None:
+            self.options_card.layout().addWidget(footer)
 
     def _set_tab(self, index: int, widget: QWidget) -> None:
         label = self.jobs_tabs.tabText(index)

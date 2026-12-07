@@ -55,6 +55,13 @@ class AudioOutput(StrEnum):
     FLAC = "flac"
 
 
+class SubtitleFormat(StrEnum):
+    """File format for subtitles saved next to the video (not embedded)."""
+
+    SRT = "srt"
+    VTT = "vtt"
+
+
 @dataclass(frozen=True)
 class ClipRange:
     start: float  # seconds
@@ -85,6 +92,7 @@ class JobSpec:
     # Subtitles: SubtitleTrack.key values, e.g. ("manual:en", "auto:en-orig")
     subtitles: tuple[str, ...] = ()
     embed_subtitles: bool = True
+    subtitle_format: SubtitleFormat = SubtitleFormat.SRT  # when not embedded (M4.2)
     # Clip
     clip: ClipRange | None = None
     # Extras (M4.1)
@@ -208,6 +216,7 @@ _ENUM_FIELDS: dict[str, type[StrEnum]] = {
     "codec": CodecChoice,
     "container": Container,
     "audio_output": AudioOutput,
+    "subtitle_format": SubtitleFormat,
 }
 
 
@@ -223,4 +232,5 @@ __all__ = [
     "Container",
     "DownloadMode",
     "JobSpec",
+    "SubtitleFormat",
 ]

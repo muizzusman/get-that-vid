@@ -311,6 +311,15 @@ get-that-vid/
   - Advanced: resolution, fps, codec (Auto / H.264 / HEVC / VP9 / AV1), container, audio quality, audio language, subtitles (search box, embed or separate file, format), clip range with a seek preview of the thumbnail, thumbnail/metadata/chapter checkboxes, and a filename override.
   - Controls that don't apply are hidden, not just greyed out. A one-line summary shows exactly what will happen.
   - Options are tied to the fetched video; editing the URL clears them.
+  - Result (2026-12-07): `core/choices.py` (no Qt) and `ui/options_panel.py`, wired up in `ui/controller.py` and `app.py`. 50 new tests in `test_choices.py` and `test_ui_options.py`.
+    - Simple: the six presets, minus any that would repeat "Best" for this video (a 1080p Short offers Best, 720p, 480p and the two audio presets).
+    - Advanced: every control in the plan. What doesn't apply is hidden: the audio-format box appears only for audio-only downloads (F13), and fps, audio language, HDR and chapters appear only when the video has a choice. Codecs the video lacks say "(converted, slow)". Advanced starts from the Simple preset and follows it until the user edits it.
+    - Subtitles (F15): manual and own-language captions are listed; the machine translations (155 on Big Buck Bunny) appear only when searching. Embed or separate file; separate files pick SRT or VTT. Audio-only jobs always save them as files. The new `JobSpec.subtitle_format` is stored now; M4.2 makes the worker honour it.
+    - Clip: From/To accept 1:23, 1:02:03 or seconds, with plain-language errors. The seek preview shows YouTube's storyboard frame at the time being typed (the thumbnail when there's no storyboard).
+    - The plan line under both modes says exactly what will happen, e.g. "1080p · H.264 · MP4 · no re-encode · about 163 MB", plus lines for the clip, a non-default audio track, subtitles and a custom name. Anything that won't work (bad clip, bad file name, H.264 in WebM) is listed in red and disables Download.
+    - F02: specs are built from the fetched video's ID, and editing the link to a different video clears the options. Download hands the spec to the scheduler (`app.py` now starts M2.2's scheduler and shuts it down on exit); the queue view is M3.5.
+    - Found and fixed: the format sort ranked frame rate above SDR, so on some videos 480p came out as HDR10 VP9 at 60 fps. SDR now wins (D7); a selector test covers it.
+    - Checked by eye in light and dark with fixtures and real videos, and end to end in the real app: Download on "Me at the zoo" saved the MP4 (plan said about 725 KB; the file is 744 KB).
 - **M3.4 Playlist and channel picker** · M · *Fixes F07, D3*
   - Do: a dialog with checkboxes, select all/none, filters (Shorts, longer than N minutes, title contains), shared download options, and a "put in a subfolder named after the playlist" option. Each selected video becomes its own job.
 - **M3.5 Queue view** · M · *Fixes F06*
@@ -395,7 +404,7 @@ get-that-vid/
 | M2.3 | History | S | ☑ 2026-12-06 |
 | M3.1 | Main window and theme | M | ☑ 2026-12-07 |
 | M3.2 | Preview card | S | ☑ 2026-12-07 |
-| M3.3 | Simple and Advanced options | L | ☐ |
+| M3.3 | Simple and Advanced options | L | ☑ 2026-12-07 |
 | M3.4 | Playlist picker | M | ☐ |
 | M3.5 | Queue view | M | ☐ |
 | M3.6 | History view | S | ☐ |

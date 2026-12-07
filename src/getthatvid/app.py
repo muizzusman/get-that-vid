@@ -44,6 +44,8 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.core.binaries import find_binaries
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
+    from getthatvid.services.scheduler import Scheduler
+    from getthatvid.services.store import Store
     from getthatvid.ui.controller import MainController
     from getthatvid.ui.fetch import VideoFetcher, default_probe
     from getthatvid.ui.theme import ThemeManager
@@ -61,7 +63,19 @@ def run_gui(initial_url: str | None = None) -> int:
     binaries = find_binaries(
         Path(settings.binaries_dir) if settings.binaries_dir else None, probe_versions=False
     )
-    MainController(window, VideoFetcher(default_probe(binaries.ytdlp_options()), window))
+    store = Store(paths.db_file)
+    scheduler = Scheduler(
+        store,
+        paths.runtime_dir,
+        settings=lambda: settings,
+        ytdlp_options=binaries.ytdlp_options,
+    )
+    scheduler.start()
+    MainController(
+        window,
+        VideoFetcher(default_probe(binaries.ytdlp_options()), window),
+        enqueue=lambda spec: scheduler.add([spec]),
+    )
 
     def on_message(url: str) -> None:
         window.bring_to_front()
@@ -75,4 +89,6 @@ def run_gui(initial_url: str | None = None) -> int:
     try:
         return app.exec()
     finally:
+        scheduler.shutdown()  # running downloads are saved as paused
+        store.close()
         instance.close()
