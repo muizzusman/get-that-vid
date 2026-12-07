@@ -40,13 +40,17 @@ def create_app(argv: list[str] | None = None) -> QApplication:
 
 
 def run_gui(initial_url: str | None = None) -> int:
+    from PySide6.QtWidgets import QSystemTrayIcon
+
     from getthatvid.config import load_settings, save_settings
     from getthatvid.core.binaries import find_binaries
+    from getthatvid.core.urls import YouTubeUrl
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
     from getthatvid.services.history import History
     from getthatvid.services.scheduler import Scheduler
     from getthatvid.services.store import Store
+    from getthatvid.ui.clipboard import ClipboardWatcher, LinkToast
     from getthatvid.ui.controller import MainController
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
     from getthatvid.ui.first_run import FirstRunDialog, needs_first_run
@@ -56,6 +60,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.ui.settings_dialog import SettingsController
     from getthatvid.ui.taskbar import TaskbarProgress
     from getthatvid.ui.theme import ThemeManager
+    from getthatvid.ui.tray import DownloadNotifier, Tray, app_icon
 
     app = create_app()
     paths = app_paths().ensure()
@@ -65,6 +70,7 @@ def run_gui(initial_url: str | None = None) -> int:
         return 0
 
     settings = load_settings(paths.settings_file)
+    app.setWindowIcon(app_icon())
     themes = ThemeManager(app, settings.theme)
     window = MainWindow()
     binaries = find_binaries(
@@ -96,7 +102,52 @@ def run_gui(initial_url: str | None = None) -> int:
         enqueue=lambda spec: scheduler.add([spec]),
         lister=PlaylistFetcher(default_lister(binaries.ytdlp_options()), window),
         filename_template=lambda: settings.filename_template,
+        link_probe=default_probe(binaries.ytdlp_options()),  # several dropped links
     )
+
+    # Tray, notifications and the clipboard (M3.8)
+    tray = None
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        tray = Tray(
+            window,
+            quit_app=app.quit,
+            pause_all=scheduler.pause_all,
+            resume_all=scheduler.resume_all,
+        )
+        window.close_to_tray = lambda: settings.close_to_tray
+
+        def show_queue() -> None:
+            tray.show_window()
+            window.jobs_tabs.setCurrentIndex(0)
+
+        notifier = DownloadNotifier(
+            tray,
+            model,
+            enabled=lambda: settings.notifications,
+            in_view=lambda: window.isVisible() and window.isActiveWindow(),
+            show_queue=show_queue,
+        )
+        bridge.event.connect(notifier.on_event)  # after model.apply: rows are current
+    toast = LinkToast(window)
+    toast.add_requested.connect(lambda url: window.open_url(url.canonical_url))
+    watcher = ClipboardWatcher(
+        app.clipboard(),
+        lambda: settings.clipboard_watch,
+        current_url=window.url_bar.text,
+        parent=window,
+    )
+
+    def link_copied(url: YouTubeUrl) -> None:
+        if tray is not None and not (window.isVisible() and window.isActiveWindow()):
+            tray.notify(
+                "YouTube link copied",
+                "Click here to add it.",
+                lambda: (tray.show_window(), window.open_url(url.canonical_url)),
+            )
+        else:
+            toast.show_link(url)
+
+    watcher.link_copied.connect(link_copied)
 
     def on_message(url: str) -> None:
         window.bring_to_front()
@@ -124,6 +175,8 @@ def run_gui(initial_url: str | None = None) -> int:
         return app.exec()
     finally:
         scheduler.shutdown()  # running downloads are saved as paused
+        if tray is not None:
+            tray.hide()
         if queue.taskbar is not None:
             queue.taskbar.close()
         store.close()

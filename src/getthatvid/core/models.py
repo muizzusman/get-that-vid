@@ -157,10 +157,13 @@ class PlaylistEntry:
     live_status: LiveStatus = LiveStatus.NOT_LIVE
     availability: str | None = None
     is_short: bool = False
+    problem: str | None = None  # why it can't be downloaded, when a lookup failed (M3.8)
 
     @property
     def is_unavailable(self) -> bool:
         """Private or deleted videos show up in listings with placeholder titles."""
+        if self.problem:
+            return True
         return self.title in {"[Private video]", "[Deleted video]"} or self.availability in {
             "private",
             "needs_auth",
