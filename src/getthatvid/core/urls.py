@@ -235,3 +235,33 @@ def _channel_path(segments: list[str]) -> str | None:
     if tab not in CHANNEL_TABS:
         tab = CHANNEL_DEFAULT_TAB  # featured, home, community, about, search...
     return f"{base}/{tab}"
+
+
+# --- finding links in text (M3.8: clipboard, dropped text and .txt lists) -------------
+
+_LINK_RE = re.compile(
+    r"(?:https?://|(?<![\w.])(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/)\S+",
+    re.IGNORECASE,
+)
+_TRAILING = ".,;:!?)]}>'\"\N{RIGHT SINGLE QUOTATION MARK}\N{RIGHT DOUBLE QUOTATION MARK}»"
+
+
+def find_youtube_urls(text: str, limit: int = 500) -> list[YouTubeUrl]:
+    """Every YouTube link in *text*, in order, without repeats (same canonical
+    URL), at most *limit*. Other sites and broken links are skipped silently."""
+    found: list[YouTubeUrl] = []
+    seen: set[str] = set()
+    for match in _LINK_RE.finditer(text or ""):
+        candidate = match.group(0).rstrip(_TRAILING)
+        try:
+            url = parse_youtube_url(candidate)
+        except UrlError:
+            continue
+        key = url.canonical_url
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(url)
+        if len(found) >= limit:
+            break
+    return found

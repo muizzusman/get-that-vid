@@ -26,7 +26,7 @@ from getthatvid.core.models import VideoInfo
 from getthatvid.core.options import VideoOptions
 from getthatvid.core.picker import listing_limit
 from getthatvid.core.urls import UrlKind, YouTubeUrl, parse_youtube_url
-from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher
+from getthatvid.ui.fetch import LinkProbe, PlaylistFetcher, VideoFetcher, links_lister
 from getthatvid.ui.main_window import MainWindow
 from getthatvid.ui.options_panel import OptionsPanel
 from getthatvid.ui.playlist_picker import PlaylistPicker
@@ -43,6 +43,7 @@ class MainController(QObject):
         *,
         lister: PlaylistFetcher | None = None,
         filename_template: Callable[[], str] = lambda: DEFAULT_TEMPLATE,
+        link_probe: LinkProbe | None = None,
     ) -> None:
         super().__init__(window)
         self.window = window
@@ -61,11 +62,16 @@ class MainController(QObject):
         fetcher.fetched.connect(self._fetched)
         fetcher.failed.connect(self._failed)
         self.panel.download_requested.connect(self._download)
-        if lister is not None:
-            lister.header_ready.connect(self._list_header)
-            lister.entries_found.connect(self._list_entries)
-            lister.finished.connect(self._list_finished)
-            lister.failed.connect(self._list_failed)
+        # Several dropped links are looked up one by one into the same picker (M3.8).
+        self.link_probe = link_probe
+        self.links = PlaylistFetcher(links_lister(link_probe, []), self) if link_probe else None
+        window.links_dropped.connect(self.open_links)
+        for f in (lister, self.links):
+            if f is not None:
+                f.header_ready.connect(self._list_header)
+                f.entries_found.connect(self._list_entries)
+                f.finished.connect(self._list_finished)
+                f.failed.connect(self._list_failed)
 
     def open(self, url: YouTubeUrl) -> None:
         self.info = self.options = None
@@ -140,6 +146,38 @@ class MainController(QObject):
         self.lister.start(url)
         picker.open()
 
+    def open_links(self, urls: list[YouTubeUrl]) -> None:
+        """Links dropped on the window or found in a dropped .txt file. One link
+        opens like a pasted one; several videos open in the picker."""
+        if not urls:
+            return
+        if len(urls) == 1:
+            self.window.open_url(urls[0].canonical_url)
+            return
+        videos = [u for u in urls if u.kind is UrlKind.VIDEO]
+        lists = len(urls) - len(videos)
+        if not videos or self.links is None or self.link_probe is None:
+            self.window.open_url(urls[0].canonical_url)
+            if len(urls) > 1:
+                self.window.statusBar().showMessage(
+                    "Opened the first link. Drop the others one at a time.", 10_000
+                )
+            return
+        self._close_picker()
+        self.links.lister = links_lister(self.link_probe, videos)
+        picker = PlaylistPicker("links", base_template=self.filename_template(), parent=self.window)
+        picker.accepted.connect(self._picked)
+        picker.finished.connect(self._picker_closed)
+        self.picker = picker
+        self.links.start(videos[0])
+        picker.open()
+        if lists:
+            self.window.statusBar().showMessage(
+                f"Skipped {lists} playlist or channel link{'s' if lists != 1 else ''}; "
+                "drop those one at a time.",
+                10_000,
+            )
+
     def _list_header(self, _token: int, header: object) -> None:
         if self.picker is not None:
             self.picker.set_header(header)  # type: ignore[arg-type]
@@ -163,10 +201,13 @@ class MainController(QObject):
         jobs = picker.jobs()
         if jobs and self._enqueue_all(jobs):
             n = len(jobs)
-            where = picker.header.title if picker.header else f"the {picker.kind}"
-            self.window.statusBar().showMessage(
-                f"Added {n} video{'s' if n != 1 else ''} from {where} to the queue", 8_000
-            )
+            videos = f"{n} video{'s' if n != 1 else ''}"
+            if picker.kind == "links":
+                message = f"Added {videos} to the queue"
+            else:
+                where = picker.header.title if picker.header else f"the {picker.kind}"
+                message = f"Added {videos} from {where} to the queue"
+            self.window.statusBar().showMessage(message, 8_000)
 
     def _picker_closed(self, _result: int) -> None:
         picker = self.sender()
@@ -174,8 +215,9 @@ class MainController(QObject):
             self._close_picker()
 
     def _close_picker(self) -> None:
-        if self.lister is not None:
-            self.lister.cancel()  # stop listing; nobody is looking
+        for f in (self.lister, self.links):
+            if f is not None:
+                f.cancel()  # stop listing; nobody is looking
         if self.picker is not None:
             picker, self.picker = self.picker, None
             if picker.isVisible():

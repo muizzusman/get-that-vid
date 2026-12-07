@@ -21,8 +21,18 @@ everywhere else.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from collections.abc import Callable
+from pathlib import Path
+
+from PySide6.QtCore import QMimeData, Qt, Signal
+from PySide6.QtGui import (
+    QCloseEvent,
+    QDragEnterEvent,
+    QDropEvent,
+    QGuiApplication,
+    QKeySequence,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -40,7 +50,7 @@ from PySide6.QtWidgets import (
 )
 
 from getthatvid import APP_NAME
-from getthatvid.core.urls import UrlError, YouTubeUrl, parse_youtube_url
+from getthatvid.core.urls import UrlError, YouTubeUrl, find_youtube_urls, parse_youtube_url
 from getthatvid.ui.preview_card import PreviewCard
 
 SIMPLE, ADVANCED = 0, 1
@@ -71,6 +81,26 @@ def empty_state(title: str, hint: str, object_name: str) -> QWidget:
     return box
 
 
+MAX_DROPPED_FILE = 1_000_000  # bytes; a URL list is a few KB
+
+
+def links_from_mime(mime: QMimeData) -> list[YouTubeUrl]:
+    """YouTube links in something dragged onto the window: links, text, or
+    .txt files with one link per line (or links anywhere in the text)."""
+    chunks: list[str] = []
+    for url in mime.urls():
+        if url.isLocalFile():
+            path = Path(url.toLocalFile())
+            is_list = path.suffix.lower() == ".txt" and path.is_file()
+            if is_list and path.stat().st_size <= MAX_DROPPED_FILE:
+                chunks.append(path.read_text(encoding="utf-8", errors="replace"))
+        else:
+            chunks.append(url.toString())
+    if mime.hasText():
+        chunks.append(mime.text())
+    return find_youtube_urls("\n".join(chunks))
+
+
 def card(object_name: str) -> QFrame:
     frame = QFrame()
     frame.setObjectName("card")
@@ -86,6 +116,9 @@ class MainWindow(QMainWindow):
     remove_requested = Signal()  # Del in the queue/history area
     pause_toggle_requested = Signal()  # Space in the queue area
     settings_requested = Signal()  # the Settings button or Ctrl+,
+    links_dropped = Signal(list)  # [YouTubeUrl] dragged onto the window (M3.8)
+    activity_changed = Signal(int, int)  # running, queued (for the tray tooltip)
+    hidden_to_tray = Signal()  # the window was closed but the app keeps running
 
     def __init__(self) -> None:
         super().__init__()
@@ -121,6 +154,12 @@ class MainWindow(QMainWindow):
         self._build_status_bar()
         self._build_shortcuts()
         self.url_bar.setFocus()
+        # Drops anywhere on the window, the URL bar included, go through links_dropped.
+        self.setAcceptDrops(True)
+        self.url_bar.setAcceptDrops(False)
+        # Set by the app (M3.8): True means closing hides the window to the tray.
+        self.close_to_tray: Callable[[], bool] = lambda: False
+        self.quitting = False
 
     # --- building ---------------------------------------------------------------------
 
@@ -341,6 +380,33 @@ class MainWindow(QMainWindow):
 
     # --- status ---------------------------------------------------------------------------
 
+    # --- drag and drop, closing (M3.8) ------------------------------------------------------
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        mime = event.mimeData()
+        if mime.hasUrls() or mime.hasText():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        urls = links_from_mime(event.mimeData())
+        if not urls:
+            self.show_url_error(
+                "There are no YouTube links in what you dropped. Drop a link, or a .txt file "
+                "with one link per line."
+            )
+            return
+        event.acceptProposedAction()
+        self._clear_url_error()
+        self.links_dropped.emit(urls)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if not self.quitting and self.close_to_tray():
+            event.ignore()
+            self.hide()
+            self.hidden_to_tray.emit()
+            return
+        super().closeEvent(event)
+
     def set_activity(self, running: int, queued: int) -> None:
         parts = []
         if running:
@@ -348,6 +414,7 @@ class MainWindow(QMainWindow):
         if queued:
             parts.append(f"{queued} queued")
         self.activity_label.setText(" · ".join(parts) if parts else "Idle")
+        self.activity_changed.emit(running, queued)
 
     def bring_to_front(self) -> None:
         if self.isMinimized():

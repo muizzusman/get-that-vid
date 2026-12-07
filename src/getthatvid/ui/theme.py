@@ -135,6 +135,9 @@ QLabel#optionsSection {
 QLabel#planSummary { color: @text; }
 QWidget#optionsFooter { border-top: 1px solid @border; }
 QLabel#seekPreview { background: @surface_alt; border-radius: 6px; }
+QFrame#linkToast {
+    background: @surface; border: 1px solid @accent; border-radius: 8px;
+}
 QScrollArea#advancedScroll, QWidget#advancedBody, QScrollArea#simpleScroll,
 QWidget#simpleBody { background: transparent; }
 QListWidget { border: 1px solid @border; border-radius: 6px; }

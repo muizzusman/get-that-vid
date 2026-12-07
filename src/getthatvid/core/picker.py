@@ -52,6 +52,8 @@ def can_download(entry: PlaylistEntry) -> bool:
 
 
 def why_not(entry: PlaylistEntry) -> str:
+    if entry.problem:
+        return entry.problem
     if entry.title == "[Deleted video]":
         return "Deleted"
     if entry.is_unavailable:
@@ -84,7 +86,7 @@ def build_jobs(
         JobSpec.for_entry(
             entry,
             playlist_id=header.id or None,
-            playlist_title=header.title,
+            playlist_title=header.title or None,  # dropped links have no list name
             filename=filename,
             **choices,
         )

@@ -67,7 +67,11 @@ class PlaylistPicker(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("playlistPicker")
-        self.setWindowTitle(f"Choose videos from this {kind}")
+        # "links": several dropped or listed video links (M3.8), looked up one by one
+        links = kind == "links"
+        self.setWindowTitle(
+            "Choose videos from these links" if links else f"Choose videos from this {kind}"
+        )
         self.setModal(True)
         self.resize(760, 620)
         self.setMinimumSize(560, 420)
@@ -83,7 +87,7 @@ class PlaylistPicker(QDialog):
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
 
-        self.title_label = QLabel(f"Loading the {kind}…")
+        self.title_label = QLabel("Looking up the links…" if links else f"Loading the {kind}…")
         self.title_label.setObjectName("videoTitle")
         self.title_label.setWordWrap(True)
         self.info_label = QLabel()
@@ -169,7 +173,8 @@ class PlaylistPicker(QDialog):
         lay.addLayout(opts)
         self.folder_check = QCheckBox()
         self.folder_check.setObjectName("subfolder")
-        self.folder_check.setChecked(True)
+        self.folder_check.setChecked(kind != "links")
+        self.folder_check.setVisible(kind != "links")  # loose links have no list name
         lay.addWidget(self.folder_check)
 
         self.error_label = QLabel()
@@ -198,7 +203,8 @@ class PlaylistPicker(QDialog):
 
     def set_header(self, header: PlaylistHeader) -> None:
         self.header = header
-        self.title_label.setText(header.title)
+        # Dropped links have no list name; the line below shows the loading.
+        self.title_label.setText(header.title or "Videos from these links")
         self._update_folder_label()
         self._refresh()
 

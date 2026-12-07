@@ -210,3 +210,59 @@ def default_lister(base_opts: dict[str, Any]) -> Lister:
     return lambda url, cancel: list_playlist(
         url, base_opts, cancel=cancel, limit=listing_limit(url.playlist_id)
     )
+
+
+# --- several dropped links (M3.8) -------------------------------------------------------
+
+LinkProbe = Callable[[YouTubeUrl], VideoInfo]
+
+
+class LinkListing:
+    """Looks up each video link in turn and yields it as a ``PlaylistEntry``, so
+    the playlist picker can show them. A link that can't be looked up becomes a
+    greyed-out row saying why."""
+
+    def __init__(self, urls: list[YouTubeUrl], probe: LinkProbe, cancel: threading.Event) -> None:
+        self.header = PlaylistHeader(id="", title="", url="", count=len(urls))
+        self._urls, self._probe, self._cancel = urls, probe, cancel
+
+    def __enter__(self) -> LinkListing:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def __iter__(self) -> Iterator[PlaylistEntry]:
+        for i, url in enumerate(self._urls, start=1):
+            if self._cancel.is_set():
+                return
+            try:
+                info = self._probe(url)
+            except ProbeCancelled:
+                return
+            except Exception as exc:
+                yield PlaylistEntry(
+                    index=i,
+                    id=url.video_id or "",
+                    title=url.canonical_url,
+                    url=url.canonical_url,
+                    problem=classify(exc).title,
+                )
+                continue
+            yield PlaylistEntry(
+                index=i,
+                id=info.id,
+                title=info.title,
+                url=info.webpage_url or url.canonical_url,
+                duration=info.duration,
+                channel=info.channel,
+                live_status=info.live_status,
+                availability=info.availability,
+                is_short=info.is_short,
+            )
+
+
+def links_lister(probe: LinkProbe, urls: list[YouTubeUrl]) -> Lister:
+    """A ``Lister`` for ``PlaylistFetcher`` that looks up *urls* (the url it's
+    started with is ignored)."""
+    return lambda _url, cancel: LinkListing(urls, probe, cancel)

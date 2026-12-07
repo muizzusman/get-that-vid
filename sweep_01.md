@@ -364,6 +364,13 @@ get-that-vid/
     - Checked by eye in light and dark (every tab, the welcome screen, the header), and by launching the real app with an empty `GETTHATVID_HOME`: the welcome appeared and the choices were saved.
 - **M3.8 Clipboard, drag-drop, tray and notifications** · M · *D10, D19*
   - Do: watch the clipboard for YouTube links and show a non-intrusive "Add?" toast. Accept links or `.txt` URL lists dropped on the window. Tray icon with a menu, "close to tray" setting, and an "N downloading" tooltip. Windows notifications on finish or fail, with an Open button (QSystemTrayIcon messages; switch to WinRT toasts if needed).
+  - Result (2026-12-07): `ui/clipboard.py` (watcher and toast), `ui/tray.py` (tray and notifications), `core.urls.find_youtube_urls`, drop handling in `ui/main_window.py`, and a links mode for the playlist picker (`ui/fetch.LinkListing`). Wired up in `app.py`. 17 new tests in `test_ui_tray_clipboard.py`.
+    - **Clipboard** (when "Offer to add YouTube links I copy" is on): a copied YouTube link shows a toast in the window's corner ("You copied a YouTube video link", the link, Add, ✕). It hides after 10 s, but not while the pointer is on it. While the window is hidden or in the background, a tray notification offers it instead, and clicking it adds the link. The same link isn't offered twice in a row, nor one already in the URL bar, nor links the app copied itself (Copy link in the queue or history).
+    - **Drag and drop:** drop links, text with links in it, or `.txt` files (up to 1 MB) anywhere on the window, the URL bar included. One link opens as if pasted. Several video links open in the playlist picker ("Choose videos from these links"), where each is looked up in the background so jobs get real titles. A link that can't be looked up is greyed out with the reason. Playlist or channel links among several are skipped with a status note. Nothing usable gives a plain-language error under the URL bar.
+    - **Tray:** icon with Open, Paste link, Pause all, Resume all and Quit. The tooltip reads "Get That Vid · 2 downloading · 3 queued", and clicking the icon brings the window back. With "Keep running in the tray" on, closing the window hides it; the first time, a notification says the app is still running. Quit from the tray really quits (running downloads are saved as paused, as before).
+    - **Notifications** (when on, and the window isn't the active one): "Download finished" with the title; clicking it opens the file. Also "Download failed" with the reason, and grouped ones ("3 downloads finished", "1 finished, 1 failed") for downloads ending within 1.5 s of each other. Qt's tray messages can't have buttons, so clicking the notification is the Open action; WinRT toasts would be the way to add real buttons later.
+    - A placeholder app icon (`ui/assets/app-icon.svg`, an arrow into a tray) is used for the window and tray until M8.2's real icon.
+    - Checked by eye in light and dark (toast, links picker), and in the real app with a temporary `GETTHATVID_HOME`. A link copied from another program showed the toast. Two dropped links were looked up with their real titles. Closing hid the window to the tray with the notice, and Quit from the tray exited cleanly.
 - **M3.9 Log viewer and diagnostics** · S · *Fixes F18*
   - Do: a log viewer per job and for the whole app. "Copy diagnostics" collects versions, settings with private data scrubbed, and the last 200 log lines.
 
@@ -444,7 +451,7 @@ get-that-vid/
 | M3.5 | Queue view | M | ☑ 2026-12-07 |
 | M3.6 | History view | S | ☑ 2026-12-07 |
 | M3.7 | Settings and first-run | M | ☑ 2026-12-07 |
-| M3.8 | Clipboard, drag-drop, tray, notifications | M | ☐ |
+| M3.8 | Clipboard, drag-drop, tray, notifications | M | ☑ 2026-12-07 |
 | M3.9 | Log viewer and diagnostics | S | ☐ |
 | M4.1 | Thumbnail, metadata, chapters | S | ☐ |
 | M4.2 | Subtitles end to end | S | ☐ |
