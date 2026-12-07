@@ -291,6 +291,13 @@ get-that-vid/
 
 - **M3.1 Main window and theme** · M
   - Do: layout is a header with the URL bar, a preview card, Simple/Advanced options, a tabbed Queue/History area and a status bar. Theme follows the system with a dark/light override (Qt 6 Fusion style plus QSS tokens). High-DPI scaling, keyboard shortcuts (Ctrl+V adds a link, Del removes, Space pauses) and a single-instance lock (a second launch passes its URL to the first).
+  - Result (2026-12-07): `ui/main_window.py`, `ui/theme.py` and `instance.py`, with `app.py` wiring them together. 26 new tests in `test_ui_main_window.py`.
+    - Layout: header (name, URL bar, Paste, Get video), a line for link errors, a splitter with the preview card beside the Simple/Advanced card, the Queue/History tabs, and a status bar ("2 downloading · 3 queued" / "Idle"). Each area shows an empty state until M3.2/M3.3/M3.5/M3.6 put their widgets in with `set_preview_widget`, `set_options_widgets`, `set_queue_widget` and `set_history_widget`. The window only parses links (`url_submitted(YouTubeUrl)`, or the plain-language `UrlError` under the bar) and emits signals; controllers do the work.
+    - Theme: one set of 13 colour tokens per theme drives the QPalette and a single QSS file. System follows Windows live (`colorSchemeChanged`); Light/Dark also call `setColorScheme`, so the Windows 11 title bar matches. Tests check WCAG AA contrast (4.5:1 for text, 3:1 for the accent on surfaces) in both themes. Widgets choose looks with properties (`role="primary"`, `muted`, `invalid`), never hard-coded colours.
+    - Shortcuts: Ctrl+V outside a text box adds the copied link, Ctrl+L jumps to the URL bar. **Del and Space work only while the Queue/History area has focus**, so Space still presses a focused button and both keys still edit text in the URL bar.
+    - High DPI: Qt 6 scales by itself; `PassThrough` rounding keeps 125%/150% exact. The minimum size is 760×480, so the window fits a 1366×768 laptop at 150%. Checked by eye at 100% and 150% in light and dark.
+    - Single instance: a named Windows mutex (`Local\GetThatVid-<hash of the app folder>`) is the lock, because two QLocalServers can listen on the same pipe name on Windows. The pipe only carries the URL. A second `getthatvid <url>` hands the URL over and exits, and the first copy comes to the front (`AllowSetForegroundWindow`) and opens it. Windows frees the mutex if the app crashes. A pipe write completes only when the reader reads it, so the sender waits until nothing is left to write rather than trusting `waitForBytesWritten`.
+    - Not done here: window size/splitter position aren't remembered yet (M3.7 settings).
 - **M3.2 Preview card** · S
   - Do: thumbnail, title, channel, duration, view and date info, and badges (Short, Live, 4K, HDR, multi-audio, CC).
 - **M3.3 Simple and Advanced options** · L · *Fixes F02, F13, F15*
@@ -380,7 +387,7 @@ get-that-vid/
 | M2.1 | SQLite store | M | ☑ 2026-12-06 |
 | M2.2 | Scheduler | L | ☑ 2026-12-06 |
 | M2.3 | History | S | ☑ 2026-12-06 |
-| M3.1 | Main window and theme | M | ☐ |
+| M3.1 | Main window and theme | M | ☑ 2026-12-07 |
 | M3.2 | Preview card | S | ☐ |
 | M3.3 | Simple and Advanced options | L | ☐ |
 | M3.4 | Playlist picker | M | ☐ |

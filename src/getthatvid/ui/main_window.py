@@ -1,0 +1,335 @@
+"""The main window (sweep_01.md M3.1).
+
+Layout, top to bottom:
+
+* header: app name, the URL bar with Paste and Get buttons, and a line for
+  link errors;
+* the video area: the preview card (M3.2) beside the Simple/Advanced options
+  (M3.3), in a splitter with
+* the Queue/History tabs (M3.5, M3.6);
+* the status bar: a message on the left, download activity on the right.
+
+Later milestones put their widgets in with the ``set_*`` methods; until then
+each area shows an empty state. The window only parses links and emits
+signals. Fetching, queueing and so on live in controllers that connect to them.
+
+Shortcuts: Ctrl+V anywhere outside a text box adds the copied link, Ctrl+L
+jumps to the URL bar. Del and Space act on the selected jobs while the
+Queue/History area has focus, so Space still presses a focused button
+everywhere else.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QSizePolicy,
+    QSplitter,
+    QStackedWidget,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from getthatvid import APP_NAME
+from getthatvid.core.urls import UrlError, YouTubeUrl, parse_youtube_url
+
+SIMPLE, ADVANCED = 0, 1
+
+
+def _set_prop(widget: QWidget, name: str, value: object) -> None:
+    """Set a dynamic property the stylesheet reads, and re-polish."""
+    widget.setProperty(name, value)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def empty_state(title: str, hint: str, object_name: str) -> QWidget:
+    box = QWidget()
+    box.setObjectName(object_name)
+    lay = QVBoxLayout(box)
+    lay.addStretch(1)
+    t = QLabel(title)
+    t.setObjectName("emptyTitle")
+    t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    h = QLabel(hint)
+    h.setProperty("muted", "true")
+    h.setWordWrap(True)
+    h.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    lay.addWidget(t)
+    lay.addWidget(h)
+    lay.addStretch(1)
+    return box
+
+
+def card(object_name: str) -> QFrame:
+    frame = QFrame()
+    frame.setObjectName("card")
+    frame.setProperty("area", object_name)
+    frame.setAccessibleName(object_name)
+    lay = QVBoxLayout(frame)
+    lay.setContentsMargins(14, 12, 14, 12)
+    return frame
+
+
+class MainWindow(QMainWindow):
+    url_submitted = Signal(object)  # YouTubeUrl
+    remove_requested = Signal()  # Del in the queue/history area
+    pause_toggle_requested = Signal()  # Space in the queue area
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.resize(1100, 760)
+        self.setMinimumSize(760, 480)  # fits 1366x768 at 150% scaling
+
+        central = QWidget()
+        central.setObjectName("central")
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 14, 16, 8)
+        root.setSpacing(10)
+
+        root.addLayout(self._build_header())
+        self.url_error = QLabel()
+        self.url_error.setProperty("role", "error")
+        self.url_error.setWordWrap(True)
+        self.url_error.hide()
+        root.addWidget(self.url_error)
+
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self._build_video_area())
+        self.splitter.addWidget(self._build_jobs_area())
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setSizes([330, 400])
+        root.addWidget(self.splitter, 1)
+
+        self._build_status_bar()
+        self._build_shortcuts()
+        self.url_bar.setFocus()
+
+    # --- building ---------------------------------------------------------------------
+
+    def _build_header(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        title = QLabel(APP_NAME)
+        title.setObjectName("appTitle")
+        row.addWidget(title)
+        row.addSpacing(12)
+
+        self.url_bar = QLineEdit()
+        self.url_bar.setObjectName("urlBar")
+        self.url_bar.setPlaceholderText("Paste a YouTube link: a video, Short, playlist or channel")
+        self.url_bar.setClearButtonEnabled(True)
+        self.url_bar.setAccessibleName("YouTube link")
+        self.url_bar.returnPressed.connect(self.submit_url)
+        self.url_bar.textEdited.connect(self._clear_url_error)
+        row.addWidget(self.url_bar, 1)
+
+        self.paste_button = QPushButton("Paste")
+        self.paste_button.setToolTip("Paste the copied link and get it (Ctrl+V)")
+        self.paste_button.clicked.connect(self.paste_link)
+        row.addWidget(self.paste_button)
+
+        self.get_button = QPushButton("Get video")
+        self.get_button.setProperty("role", "primary")
+        self.get_button.setToolTip("Look up the link (Enter)")
+        self.get_button.clicked.connect(self.submit_url)
+        row.addWidget(self.get_button)
+        return row
+
+    def _build_video_area(self) -> QWidget:
+        area = QWidget()
+        row = QHBoxLayout(area)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+
+        self.preview_card = card("preview")
+        self.preview_card.setMinimumWidth(320)
+        self.preview_card.setMaximumWidth(420)
+        self.preview_card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self.preview_card.layout().addWidget(
+            empty_state(
+                "No video yet", "Paste a YouTube link above to see it here.", "previewEmpty"
+            )
+        )
+        row.addWidget(self.preview_card, 2)
+
+        self.options_card = card("options")
+        opts = self.options_card.layout()
+        seg_row = QHBoxLayout()
+        seg_row.setSpacing(0)
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.setExclusive(True)
+        for idx, label in ((SIMPLE, "Simple"), (ADVANCED, "Advanced")):
+            b = QPushButton(label)
+            b.setCheckable(True)
+            b.setProperty("role", "segment")
+            b.setAccessibleName(f"{label} options")
+            self.mode_group.addButton(b, idx)
+            seg_row.addWidget(b)
+        self.mode_group.button(SIMPLE).setChecked(True)
+        seg_row.addStretch(1)
+        opts.addLayout(seg_row)
+
+        self.options_stack = QStackedWidget()
+        self.options_stack.addWidget(
+            empty_state("Choose what to download",
+                        "Presets like Best, 1080p or MP3 appear here once a video is loaded.",
+                        "simpleEmpty")
+        )  # fmt: skip
+        self.options_stack.addWidget(
+            empty_state("Every option",
+                        "Resolution, codec, audio track, subtitles and clip range appear here.",
+                        "advancedEmpty")
+        )  # fmt: skip
+        self.mode_group.idClicked.connect(self.options_stack.setCurrentIndex)
+        opts.addWidget(self.options_stack, 1)
+        row.addWidget(self.options_card, 3)
+        return area
+
+    def _build_jobs_area(self) -> QWidget:
+        self.jobs_tabs = QTabWidget()
+        self.jobs_tabs.setDocumentMode(False)
+        self.jobs_tabs.addTab(
+            empty_state("Nothing in the queue",
+                        "Downloads you start appear here, with progress, pause and cancel.",
+                        "queueEmpty"),
+            "Queue",
+        )  # fmt: skip
+        self.jobs_tabs.addTab(
+            empty_state("No downloads yet",
+                        "Finished downloads are listed here, so you can open or find them later.",
+                        "historyEmpty"),
+            "History",
+        )  # fmt: skip
+        return self.jobs_tabs
+
+    def _build_status_bar(self) -> None:
+        bar = self.statusBar()
+        bar.setSizeGripEnabled(True)
+        self.activity_label = QLabel()
+        self.activity_label.setObjectName("activity")
+        bar.addPermanentWidget(self.activity_label)
+        self.set_activity(0, 0)
+
+    def _build_shortcuts(self) -> None:
+        paste = QShortcut(QKeySequence(QKeySequence.StandardKey.Paste), self)
+        paste.activated.connect(self.paste_link)
+        focus = QShortcut(QKeySequence("Ctrl+L"), self)
+        focus.activated.connect(self.focus_url_bar)
+        # Scoped to the jobs area, so Space keeps pressing focused buttons elsewhere.
+        ctx = Qt.ShortcutContext.WidgetWithChildrenShortcut
+        remove = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.jobs_tabs)
+        remove.setContext(ctx)
+        remove.activated.connect(self.remove_requested)
+        pause = QShortcut(QKeySequence(Qt.Key.Key_Space), self.jobs_tabs)
+        pause.setContext(ctx)
+        pause.activated.connect(self.pause_toggle_requested)
+        self.shortcuts = {"paste": paste, "focus_url": focus, "remove": remove, "pause": pause}
+
+    # --- link handling ------------------------------------------------------------------
+
+    def submit_url(self) -> YouTubeUrl | None:
+        """Parse the URL bar. Emits ``url_submitted`` or shows why the link is bad."""
+        try:
+            url = parse_youtube_url(self.url_bar.text())
+        except UrlError as exc:
+            self.show_url_error(str(exc))
+            return None
+        self._clear_url_error()
+        self.url_submitted.emit(url)
+        return url
+
+    def open_url(self, text: str) -> YouTubeUrl | None:
+        """Put *text* in the URL bar and submit it (command line, second launch)."""
+        self.url_bar.setText(text.strip())
+        return self.submit_url()
+
+    def paste_link(self) -> YouTubeUrl | None:
+        text = QGuiApplication.clipboard().text().strip()
+        if not text:
+            self.show_url_error("The clipboard is empty. Copy a YouTube link first.")
+            return None
+        return self.open_url(text)
+
+    def focus_url_bar(self) -> None:
+        self.url_bar.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        self.url_bar.selectAll()
+
+    def show_url_error(self, message: str) -> None:
+        self.url_error.setText(message)
+        self.url_error.show()
+        _set_prop(self.url_bar, "invalid", "true")
+
+    def _clear_url_error(self) -> None:
+        if self.url_error.isVisible():
+            self.url_error.hide()
+            _set_prop(self.url_bar, "invalid", "false")
+
+    # --- areas for later milestones ---------------------------------------------------
+
+    @staticmethod
+    def _replace(container: QWidget, widget: QWidget) -> None:
+        lay = container.layout()
+        while lay.count():
+            old = lay.takeAt(0).widget()
+            if old is not None:
+                old.deleteLater()
+        lay.addWidget(widget)
+
+    def set_preview_widget(self, widget: QWidget) -> None:
+        self._replace(self.preview_card, widget)
+
+    def set_options_widgets(self, simple: QWidget, advanced: QWidget) -> None:
+        for idx, w in ((SIMPLE, simple), (ADVANCED, advanced)):
+            old = self.options_stack.widget(idx)
+            self.options_stack.insertWidget(idx, w)
+            self.options_stack.removeWidget(old)
+            old.deleteLater()
+        self.options_stack.setCurrentIndex(self.mode_group.checkedId())
+
+    def _set_tab(self, index: int, widget: QWidget) -> None:
+        label = self.jobs_tabs.tabText(index)
+        old = self.jobs_tabs.widget(index)
+        self.jobs_tabs.removeTab(index)
+        self.jobs_tabs.insertTab(index, widget, label)
+        old.deleteLater()
+
+    def set_queue_widget(self, widget: QWidget) -> None:
+        self._set_tab(0, widget)
+
+    def set_history_widget(self, widget: QWidget) -> None:
+        self._set_tab(1, widget)
+
+    @property
+    def mode(self) -> int:
+        return self.mode_group.checkedId()
+
+    # --- status ---------------------------------------------------------------------------
+
+    def set_activity(self, running: int, queued: int) -> None:
+        parts = []
+        if running:
+            parts.append(f"{running} downloading")
+        if queued:
+            parts.append(f"{queued} queued")
+        self.activity_label.setText(" · ".join(parts) if parts else "Idle")
+
+    def bring_to_front(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
