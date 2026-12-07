@@ -2,7 +2,6 @@
 
 import subprocess
 import sys
-import threading
 from dataclasses import fields
 
 import pytest
@@ -231,12 +230,25 @@ def test_instance_key_is_per_folder(tmp_path):
     assert instance_key(tmp_path / "A") == a  # Windows paths ignore case
 
 
-def _send_in_thread(sender: SingleInstance, message: str) -> list[bool]:
-    """Send from another thread: a pipe write completes only once the first copy
-    reads it, and the first copy reads in this (the test's) thread's event loop."""
-    result: list[bool] = []
-    threading.Thread(target=lambda: result.append(sender.send(message)), daemon=True).start()
-    return result
+_SENDER = """
+import sys
+from PySide6.QtCore import QCoreApplication
+from getthatvid.instance import SingleInstance
+app = QCoreApplication([])
+second = SingleInstance(sys.argv[1])
+assert not second.acquire(), "second copy got the lock"
+sys.exit(0 if second.send(sys.argv[2], timeout_s=10) else 3)
+"""
+
+
+def _send_from_child(key: str, message: str) -> subprocess.Popen:
+    """Send as a real second copy does: from another process. (A pipe write
+    completes only once the first copy reads it, in this test's event loop.)"""
+    return subprocess.Popen(
+        [sys.executable, "-c", _SENDER, key, message],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
 
 
 def test_second_copy_hands_its_url_to_the_first(app, qtbot, tmp_path):
@@ -244,15 +256,12 @@ def test_second_copy_hands_its_url_to_the_first(app, qtbot, tmp_path):
     first = SingleInstance(key)
     assert first.acquire() and first.is_primary
     try:
-        second = SingleInstance(key)
-        assert not second.acquire()
-        with qtbot.waitSignal(first.message_received) as sig:
-            sent = _send_in_thread(second, "https://youtu.be/dQw4w9WgXcQ")
-        assert sig.args == ["https://youtu.be/dQw4w9WgXcQ"]
-        qtbot.waitUntil(lambda: sent == [True])
-        with qtbot.waitSignal(first.message_received) as sig:
-            _send_in_thread(second, "")  # "just show yourself"
-        assert sig.args == [""]
+        assert not SingleInstance(key).acquire()
+        for message in ("https://youtu.be/dQw4w9WgXcQ", ""):  # "" = "just show yourself"
+            with qtbot.waitSignal(first.message_received, timeout=20_000) as sig:
+                proc = _send_from_child(key, message)
+            assert proc.wait(20) == 0, proc.stderr.read()
+            assert sig.args == [message]
     finally:
         first.close()
     third = SingleInstance(key)
