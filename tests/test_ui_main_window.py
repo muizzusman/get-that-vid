@@ -30,6 +30,8 @@ def window(qtbot, app):
     qtbot.addWidget(w)
     w.show()
     qtbot.waitExposed(w)
+    w.activateWindow()
+    qtbot.waitUntil(w.isActiveWindow)  # shortcuts fire in the active window only
     return w
 
 

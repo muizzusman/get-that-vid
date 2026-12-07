@@ -8,6 +8,7 @@ settings and shows the main window.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -40,8 +41,11 @@ def create_app(argv: list[str] | None = None) -> QApplication:
 
 def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.config import load_settings
+    from getthatvid.core.binaries import find_binaries
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
+    from getthatvid.ui.controller import MainController
+    from getthatvid.ui.fetch import VideoFetcher, default_probe
     from getthatvid.ui.theme import ThemeManager
 
     app = create_app()
@@ -54,6 +58,10 @@ def run_gui(initial_url: str | None = None) -> int:
     settings = load_settings(paths.settings_file)
     ThemeManager(app, settings.theme)
     window = MainWindow()
+    binaries = find_binaries(
+        Path(settings.binaries_dir) if settings.binaries_dir else None, probe_versions=False
+    )
+    MainController(window, VideoFetcher(default_probe(binaries.ytdlp_options()), window))
 
     def on_message(url: str) -> None:
         window.bring_to_front()

@@ -84,6 +84,20 @@ QLabel[muted="true"] { color: @text_muted; }
 QLabel[role="error"] { color: @danger; }
 QLabel#appTitle { font-size: 13pt; font-weight: 600; }
 QLabel#emptyTitle { font-size: 12pt; font-weight: 600; }
+QLabel#videoTitle { font-size: 12pt; font-weight: 600; }
+QLabel#videoChannel { font-weight: 600; }
+QLabel#thumbnail { background: @surface_alt; border-radius: 6px; }
+QLabel#durationOverlay {
+    background: rgba(0, 0, 0, 0.78); color: #ffffff; border-radius: 4px;
+    padding: 1px 6px; font-size: 9pt; font-weight: 600;
+}
+QLabel[role="badge"] {
+    border: 1px solid @border; border-radius: 4px; padding: 1px 7px;
+    font-size: 8.5pt; font-weight: 600; color: @text_muted;
+}
+QLabel[role="badge"][tone="accent"] { color: @accent; border-color: @accent; }
+QLabel[role="badge"][tone="live"] { color: @danger; border-color: @danger; }
+QLabel[role="badge"][tone="warning"] { color: @warning; border-color: @warning; }
 
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {
     background: @surface; border: 1px solid @border; border-radius: 6px;
