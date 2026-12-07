@@ -4,7 +4,7 @@ Layout, top to bottom:
 
 * header: app name, the URL bar with Paste and Get buttons, and a line for
   link errors;
-* the video area: the preview card (M3.2) beside the Simple/Advanced options
+* the video area: the preview card (ui/preview_card.py) beside the Simple/Advanced options
   (M3.3), in a splitter with
 * the Queue/History tabs (M3.5, M3.6);
 * the status bar: a message on the left, download activity on the right.
@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from getthatvid import APP_NAME
 from getthatvid.core.urls import UrlError, YouTubeUrl, parse_youtube_url
+from getthatvid.ui.preview_card import PreviewCard
 
 SIMPLE, ADVANCED = 0, 1
 
@@ -159,11 +160,8 @@ class MainWindow(QMainWindow):
         self.preview_card.setMinimumWidth(320)
         self.preview_card.setMaximumWidth(420)
         self.preview_card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-        self.preview_card.layout().addWidget(
-            empty_state(
-                "No video yet", "Paste a YouTube link above to see it here.", "previewEmpty"
-            )
-        )
+        self.preview = PreviewCard()
+        self.preview_card.layout().addWidget(self.preview)
         row.addWidget(self.preview_card, 2)
 
         self.options_card = card("options")

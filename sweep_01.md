@@ -300,6 +300,12 @@ get-that-vid/
     - Not done here: window size/splitter position aren't remembered yet (M3.7 settings).
 - **M3.2 Preview card** · S
   - Do: thumbnail, title, channel, duration, view and date info, and badges (Short, Live, 4K, HDR, multi-audio, CC).
+  - Result (2026-12-07): `core/preview.py` (no Qt), `ui/preview_card.py`, `ui/fetch.py` and `ui/controller.py`. 30 new tests in `test_preview.py` and `test_ui_preview.py`.
+    - Badges come from the yt-dlp info alone: LIVE / Upcoming / Was live, Short, 4K or 8K (largest video height), HDR, "N audio tracks", CC (uploaded subtitles only; auto-captions don't count) and 18+. Each has a tooltip in plain words.
+    - The card shows a 16:9 thumbnail with the duration on it, the title (cut to 3 lines, full text in a tooltip), channel and "views · date". States: empty, loading, video, notice (playlist/channel links until M3.4) and error (the M1.10 plain-language text).
+    - Thumbnails load with QNetworkAccessManager: the best few candidates are tried in turn (YouTube's 120 px grey placeholder counts as missing), the last 32 are cached, and a thumbnail that arrives after the user moved on to another link is dropped.
+    - `VideoFetcher` runs the yt-dlp probe on a worker thread so the window never freezes; only the newest request is answered.
+    - Checked by eye with real videos in light and dark.
 - **M3.3 Simple and Advanced options** · L · *Fixes F02, F13, F15*
   - Simple presets: **Best (plays everywhere)**, **1080p**, **720p**, **480p**, **Audio · MP3**, **Audio · M4A (original quality)**, then **Download**.
   - Advanced: resolution, fps, codec (Auto / H.264 / HEVC / VP9 / AV1), container, audio quality, audio language, subtitles (search box, embed or separate file, format), clip range with a seek preview of the thumbnail, thumbnail/metadata/chapter checkboxes, and a filename override.
@@ -388,7 +394,7 @@ get-that-vid/
 | M2.2 | Scheduler | L | ☑ 2026-12-06 |
 | M2.3 | History | S | ☑ 2026-12-06 |
 | M3.1 | Main window and theme | M | ☑ 2026-12-07 |
-| M3.2 | Preview card | S | ☐ |
+| M3.2 | Preview card | S | ☑ 2026-12-07 |
 | M3.3 | Simple and Advanced options | L | ☐ |
 | M3.4 | Playlist picker | M | ☐ |
 | M3.5 | Queue view | M | ☐ |
