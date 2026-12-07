@@ -66,6 +66,8 @@ CASES = [
     ("hdr_4k60", {"max_resolution": 1080}, "299+140", "1080p-is-h264"),
     ("hdr_4k60", {"max_resolution": 1440}, "308+140", "1440p-is-vp9"),
     ("hdr_4k60", {"max_resolution": 720, "max_fps": 30}, "136+140", "720p30-h264"),
+    # 60 fps exists at 480p only in HDR: SDR 30 fps H.264 wins (plays everywhere).
+    ("hdr_4k60", {"max_resolution": 480}, "135+140", "480p-sdr-beats-hdr-60fps"),
     ("hdr_4k60", {"prefer_hdr": True}, "337+140", "hdr-on-request-vp9.2"),
     ("hdr_4k60", {"codec": CodecChoice.AV1}, "701+251", "av1-only-exists-in-hdr"),
     ("hdr_4k60", {"codec": CodecChoice.VP9, "max_resolution": 1080}, "303+251", "vp9-1080"),
@@ -139,14 +141,14 @@ def test_audio_attached_to_every_video_alternative_and_parenthesized():
 def test_format_sort_contents():
     assert build_selection(spec("short")).format_sort == (
         "res",
-        "fps",
         "hdr:sdr",
+        "fps",
         "+vcodec:avc",
         "proto",
     )
     explicit = build_selection(spec("short", codec=CodecChoice.VP9, max_resolution=720,
                                     max_fps=30, prefer_hdr=True, max_abr=128))  # fmt: skip
-    assert explicit.format_sort == ("res:720", "fps:30", "hdr", "abr:128", "proto")
+    assert explicit.format_sort == ("res:720", "hdr", "fps:30", "abr:128", "proto")
     assert build_selection(spec("short", mode=A)).format_sort == ("proto",)
 
 

@@ -156,8 +156,10 @@ def _format_sort(spec: JobSpec) -> tuple[str, ...]:
     sort: list[str] = []
     if spec.mode is not DownloadMode.AUDIO_ONLY:
         sort.append(f"res:{spec.max_resolution}" if spec.max_resolution else "res")
-        sort.append(f"fps:{spec.max_fps}" if spec.max_fps else "fps")
+        # SDR before fps: some videos have 60 fps at a resolution only in HDR,
+        # and an HDR file looks washed out on most players (D7).
         sort.append("hdr" if spec.prefer_hdr else "hdr:sdr")
+        sort.append(f"fps:{spec.max_fps}" if spec.max_fps else "fps")
         if spec.codec is CodecChoice.AUTO and spec.container is not Container.WEBM:
             # At equal resolution: H.264 > VP9 > AV1, so 1080p and below is
             # H.264 (plays everywhere) and only higher resolutions use VP9/AV1.
