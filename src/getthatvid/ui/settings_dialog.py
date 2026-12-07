@@ -7,9 +7,9 @@ file.
 
 What takes effect when: theme, download folder, file names, the "file exists"
 rule, parallel downloads and the playlist pause apply to the next download at
-once. Cookies (M4.3), crash reports (M5.2), log level (M5.1) and updates
-(M6) are saved now and used by those features. The programs folder needs a
-restart.
+once, and so does the log detail. Cookies (M4.3), crash reports (M5.2) and
+updates (M6) are saved now and used by those features. The programs folder
+needs a restart. Advanced also has "View log" and "Copy diagnostics" (M3.9).
 """
 
 from __future__ import annotations
@@ -189,8 +189,11 @@ class SettingsDialog(QDialog):
         pick_folder: PickFolder = _pick_folder,
         pick_file: PickFile = _pick_file,
         start_tab: str | None = None,
+        show_log: Callable[[QWidget], Any] | None = None,
+        copy_diagnostics: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__(parent)
+        self._show_log, self._copy_diagnostics = show_log, copy_diagnostics
         self.setWindowTitle("Settings")
         self.setObjectName("settingsDialog")
         self.setMinimumWidth(620)
@@ -381,6 +384,29 @@ class SettingsDialog(QDialog):
                              "restart.", FORM_HINT_WIDTH))  # fmt: skip
         self.log_combo = combo(LOG_LABEL, s.log_level)
         form.addRow("Log detail", self.log_combo)
+        self.view_log_button = self.diagnostics_button = None
+        if self._show_log is not None or self._copy_diagnostics is not None:
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
+            if self._show_log is not None:
+                show_log = self._show_log
+                self.view_log_button = QPushButton("View log")
+                self.view_log_button.setToolTip("What the app has been doing (Ctrl+Shift+L)")
+                self.view_log_button.clicked.connect(lambda: show_log(self))
+                row.addWidget(self.view_log_button)
+            if self._copy_diagnostics is not None:
+                copy = self._copy_diagnostics
+                self.diagnostics_button = QPushButton("Copy diagnostics")
+                self.diagnostics_button.clicked.connect(
+                    lambda: (copy(), self.diagnostics_button.setText("Diagnostics copied"))
+                )
+                row.addWidget(self.diagnostics_button)
+            row.addStretch(1)
+            form.addRow("Troubleshooting", row)
+            form.addRow("", hint("For a bug report, copy the diagnostics and paste them in: "
+                                 "versions, settings and the latest log lines, with your user "
+                                 "name and folders hidden.", FORM_HINT_WIDTH))  # fmt: skip
         return page
 
     # --- file names ------------------------------------------------------------------------
@@ -511,8 +537,10 @@ class SettingsController(QObject):
         *,
         apply_theme: Callable[[Theme], None] | None = None,
         make_dialog: Callable[..., Any] = SettingsDialog,
+        dialog_kw: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(window)
+        self.dialog_kw = dialog_kw or {}
         self.window = window
         self.settings = settings
         self.save = save
@@ -521,7 +549,7 @@ class SettingsController(QObject):
         window.settings_requested.connect(self.open)
 
     def open(self, tab: str | None = None) -> bool:
-        dlg = self.make_dialog(self.settings, self.window, start_tab=tab or None)
+        dlg = self.make_dialog(self.settings, self.window, start_tab=tab or None, **self.dialog_kw)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return False
         self.apply(dlg.settings())

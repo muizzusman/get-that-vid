@@ -487,9 +487,11 @@ class QueueController(QObject):
         status: Callable[[str], None] = lambda _msg: None,
         activity: Callable[[int, int], None] = lambda _r, _q: None,
         taskbar: TaskbarProgress | None = None,
+        show_log: Callable[[int], None] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent or view)
+        self.show_log = show_log
         from getthatvid.services.history import open_with_default_app, reveal_in_explorer
 
         self.view = view
@@ -639,6 +641,9 @@ class QueueController(QObject):
         add("Show in folder", one_done, lambda: self.run(Action.SHOW, ids))
         add("Copy link" if len(rows) == 1 else "Copy links", bool(rows),
             lambda: self.copy_links(ids))  # fmt: skip
+        if self.show_log is not None:
+            show_log = self.show_log
+            add("Show log", len(rows) == 1, lambda: show_log(rows[0].id))
         menu.addSeparator()
         add("Move to top", bool(rows), lambda: self.move_to(ids, top=True))
         add("Move to bottom", bool(rows), lambda: self.move_to(ids, top=False))

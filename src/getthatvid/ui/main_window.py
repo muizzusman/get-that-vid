@@ -14,9 +14,9 @@ each area shows an empty state. The window only parses links and emits
 signals. Fetching, queueing and so on live in controllers that connect to them.
 
 Shortcuts: Ctrl+V anywhere outside a text box adds the copied link, Ctrl+L
-jumps to the URL bar. Del and Space act on the selected jobs while the
-Queue/History area has focus, so Space still presses a focused button
-everywhere else.
+jumps to the URL bar, Ctrl+, opens Settings and Ctrl+Shift+L the app log.
+Del and Space act on the selected jobs while the Queue/History area has
+focus, so Space still presses a focused button everywhere else.
 """
 
 from __future__ import annotations
@@ -116,6 +116,7 @@ class MainWindow(QMainWindow):
     remove_requested = Signal()  # Del in the queue/history area
     pause_toggle_requested = Signal()  # Space in the queue area
     settings_requested = Signal()  # the Settings button or Ctrl+,
+    log_requested = Signal()  # Ctrl+Shift+L: the app log (M3.9)
     links_dropped = Signal(list)  # [YouTubeUrl] dragged onto the window (M3.8)
     activity_changed = Signal(int, int)  # running, queued (for the tray tooltip)
     hidden_to_tray = Signal()  # the window was closed but the app keeps running
@@ -284,12 +285,15 @@ class MainWindow(QMainWindow):
         pause.activated.connect(self.pause_toggle_requested)
         settings = QShortcut(QKeySequence("Ctrl+,"), self)
         settings.activated.connect(self.settings_requested)
+        app_log = QShortcut(QKeySequence("Ctrl+Shift+L"), self)
+        app_log.activated.connect(self.log_requested)
         self.shortcuts = {
             "paste": paste,
             "focus_url": focus,
             "remove": remove,
             "pause": pause,
             "settings": settings,
+            "log": app_log,
         }
 
     # --- link handling ------------------------------------------------------------------
