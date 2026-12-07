@@ -44,10 +44,12 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.core.binaries import find_binaries
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
+    from getthatvid.services.history import History
     from getthatvid.services.scheduler import Scheduler
     from getthatvid.services.store import Store
     from getthatvid.ui.controller import MainController
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
+    from getthatvid.ui.history_view import HistoryModel, attach_history
     from getthatvid.ui.queue_model import QueueBridge, QueueModel, overall
     from getthatvid.ui.queue_view import attach_queue
     from getthatvid.ui.taskbar import TaskbarProgress
@@ -80,6 +82,12 @@ def run_gui(initial_url: str | None = None) -> int:
     scheduler.start()  # interrupted downloads come back as paused
     model.reload()
     queue = attach_queue(window, model, scheduler)
+    history_model = HistoryModel(store)
+    history_model.reload()
+    history = attach_history(
+        window, history_model, History(store), enqueue=lambda spec: scheduler.add([spec])
+    )
+    bridge.event.connect(history.on_event)
     MainController(
         window,
         VideoFetcher(default_probe(binaries.ytdlp_options()), window),

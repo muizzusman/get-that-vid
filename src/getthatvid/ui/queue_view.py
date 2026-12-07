@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol
@@ -90,7 +90,16 @@ def _row(index: QModelIndex | QPersistentModelIndex) -> QueueRow:
 
 
 class TitleDelegate(QStyledItemDelegate):
-    """Title, with the choice ("720p · Playlist name") on a second, muted line."""
+    """The display text, with a second, muted line from *subtitle_of* (by
+    default the queue's choice: "720p · Playlist name")."""
+
+    def __init__(
+        self,
+        subtitle_of: Callable[[QModelIndex | QPersistentModelIndex], str] | None = None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.subtitle_of = subtitle_of or (lambda index: choice_label(_row(index).spec))
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
         opt = QStyleOptionViewItem(option)
@@ -99,7 +108,6 @@ class TitleDelegate(QStyledItemDelegate):
         opt.text = ""
         style = opt.widget.style() if opt.widget else QGuiApplication.style()  # type: ignore[union-attr]
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
-        row = _row(index)
         r = opt.rect.adjusted(8, 4, -8, -4)
         fm = QFontMetrics(opt.font)
         pal = opt.palette
@@ -115,7 +123,7 @@ class TitleDelegate(QStyledItemDelegate):
         painter.drawText(
             bottom,
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            fm.elidedText(choice_label(row.spec), Qt.TextElideMode.ElideRight, r.width()),
+            fm.elidedText(self.subtitle_of(index), Qt.TextElideMode.ElideRight, r.width()),
         )
         painter.restore()
 
@@ -169,38 +177,53 @@ class StatusDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+Buttons = tuple[int, Sequence[tuple[str, str]]]  # (row id, [(key, label), ...])
+
+
+def queue_buttons(index: QModelIndex | QPersistentModelIndex) -> Buttons:
+    row = _row(index)
+    return row.id, [(a.value, ACTION_LABEL[a]) for a in row_actions(row.state)]
+
+
 class ActionsDelegate(QStyledItemDelegate):
-    """Draws the row's buttons and emits ``clicked(job_id, Action)``."""
+    """Draws a row's buttons and emits ``clicked(row_id, key)``. *buttons_of*
+    says which buttons an index has (the Queue and History tabs share this)."""
 
     clicked = Signal(int, str)
 
-    def __init__(self, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        buttons_of: Callable[[QModelIndex | QPersistentModelIndex], Buttons] = queue_buttons,
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
-        self.hover: tuple[int, Action] | None = None
-        self.pressed: tuple[int, Action] | None = None
+        self.buttons_of = buttons_of
+        self.hover: tuple[int, str] | None = None
+        self.pressed: tuple[int, str] | None = None
 
-    def buttons(self, option_rect: QRect, font_metrics: QFontMetrics,
-                row: QueueRow) -> list[tuple[Action, QRect]]:  # fmt: skip
-        actions = row_actions(row.state)
-        widths = [font_metrics.horizontalAdvance(ACTION_LABEL[a]) + 2 * BUTTON_PAD for a in actions]
+    def buttons(
+        self, option_rect: QRect, font_metrics: QFontMetrics, labels: Sequence[tuple[str, str]]
+    ) -> list[tuple[str, QRect]]:
+        widths = [font_metrics.horizontalAdvance(text) + 2 * BUTTON_PAD for _, text in labels]
         total = sum(widths) + BUTTON_GAP * (len(widths) - 1)
         x = option_rect.right() - 8 - total
         y = option_rect.center().y() - BUTTON_H // 2
         out = []
-        for action, w in zip(actions, widths, strict=True):
-            out.append((action, QRect(x, y, w, BUTTON_H)))
+        for (key, _), w in zip(labels, widths, strict=True):
+            out.append((key, QRect(x, y, w, BUTTON_H)))
             x += w + BUTTON_GAP
         return out
 
     @staticmethod
-    def width_for(font_metrics: QFontMetrics) -> int:
-        """Wide enough for the widest pair of buttons."""
+    def width_for(font_metrics: QFontMetrics, label_sets: Iterable[Sequence[str]] = ()) -> int:
+        """Wide enough for the widest set of buttons (default: the queue's)."""
+        sets = list(label_sets) or [
+            [ACTION_LABEL[a] for a in row_actions(state)] for state in JobState
+        ]
         widest = 0
-        for state in JobState:
-            actions = row_actions(state)
-            w = sum(font_metrics.horizontalAdvance(ACTION_LABEL[a]) + 2 * BUTTON_PAD
-                    for a in actions) + BUTTON_GAP * (len(actions) - 1)  # fmt: skip
-            widest = max(widest, w)
+        for labels in sets:
+            w = sum(font_metrics.horizontalAdvance(t) + 2 * BUTTON_PAD for t in labels)
+            widest = max(widest, w + BUTTON_GAP * (len(labels) - 1))
         return widest + 16
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
@@ -208,13 +231,14 @@ class ActionsDelegate(QStyledItemDelegate):
         self.initStyleOption(opt, index)
         style = opt.widget.style() if opt.widget else QGuiApplication.style()  # type: ignore[union-attr]
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
-        row = _row(index)
+        row_id, labels = self.buttons_of(index)
+        text_of = dict(labels)
         pal = opt.palette
         fm = QFontMetrics(opt.font)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        for action, rect in self.buttons(opt.rect, fm, row):
-            key = (row.id, action)
+        for action, rect in self.buttons(opt.rect, fm, labels):
+            key = (row_id, action)
             bg = pal.color(QPalette.ColorRole.Base)
             if key == self.pressed:
                 bg = pal.color(QPalette.ColorRole.Mid)
@@ -227,13 +251,13 @@ class ActionsDelegate(QStyledItemDelegate):
             painter.setBrush(bg)
             painter.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5)
             painter.setPen(pal.color(QPalette.ColorRole.ButtonText))
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, ACTION_LABEL[action])
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, text_of[action])
         painter.restore()
 
     def hit(self, option: QStyleOptionViewItem, index: QModelIndex,
-            pos: QPoint) -> Action | None:  # fmt: skip
+            pos: QPoint) -> str | None:  # fmt: skip
         fm = QFontMetrics(option.font)
-        for action, rect in self.buttons(option.rect, fm, _row(index)):
+        for action, rect in self.buttons(option.rect, fm, self.buttons_of(index)[1]):
             if rect.contains(pos):
                 return action
         return None
@@ -247,8 +271,8 @@ class ActionsDelegate(QStyledItemDelegate):
             return False
         pos = event.position().toPoint()  # type: ignore[attr-defined]
         action = self.hit(option, index, pos)
-        row = _row(index)
-        key = (row.id, action) if action is not None else None
+        row_id = self.buttons_of(index)[0]
+        key = (row_id, action) if action is not None else None
         if t == QEvent.Type.MouseMove:
             if key != self.hover:
                 self.hover = key
@@ -263,7 +287,7 @@ class ActionsDelegate(QStyledItemDelegate):
         pressed, self.pressed = self.pressed, None
         self._repaint(option)
         if key is not None and key == pressed:
-            self.clicked.emit(row.id, action.value)  # type: ignore[union-attr]
+            self.clicked.emit(row_id, action)
             return True
         return False
 
@@ -279,8 +303,14 @@ class ActionsDelegate(QStyledItemDelegate):
 
 
 class QueueTable(QTableView):
+    """A table whose button column stops showing hover when the mouse leaves."""
+
+    def __init__(self, actions_column: int = COL_ACTIONS, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.actions_column = actions_column
+
     def leaveEvent(self, event: QEvent) -> None:
-        delegate = self.itemDelegateForColumn(COL_ACTIONS)
+        delegate = self.itemDelegateForColumn(self.actions_column)
         if isinstance(delegate, ActionsDelegate) and delegate.hover is not None:
             delegate.hover = None
             self.viewport().update()
@@ -340,9 +370,9 @@ class QueueView(QWidget):
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
-        self.title_delegate = TitleDelegate(self.table)
+        self.title_delegate = TitleDelegate(parent=self.table)
         self.status_delegate = StatusDelegate(self.table)
-        self.actions_delegate = ActionsDelegate(self.table)
+        self.actions_delegate = ActionsDelegate(parent=self.table)
         self.table.setItemDelegateForColumn(COL_TITLE, self.title_delegate)
         self.table.setItemDelegateForColumn(COL_STATUS, self.status_delegate)
         self.table.setItemDelegateForColumn(COL_ACTIONS, self.actions_delegate)
