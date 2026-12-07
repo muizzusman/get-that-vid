@@ -48,6 +48,9 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.services.store import Store
     from getthatvid.ui.controller import MainController
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
+    from getthatvid.ui.queue_model import QueueBridge, QueueModel, overall
+    from getthatvid.ui.queue_view import attach_queue
+    from getthatvid.ui.taskbar import TaskbarProgress
     from getthatvid.ui.theme import ThemeManager
 
     app = create_app()
@@ -64,13 +67,19 @@ def run_gui(initial_url: str | None = None) -> int:
         Path(settings.binaries_dir) if settings.binaries_dir else None, probe_versions=False
     )
     store = Store(paths.db_file)
+    bridge = QueueBridge()  # scheduler events arrive on its threads
     scheduler = Scheduler(
         store,
         paths.runtime_dir,
         settings=lambda: settings,
         ytdlp_options=binaries.ytdlp_options,
+        listener=bridge.post,
     )
-    scheduler.start()
+    model = QueueModel(store)
+    bridge.event.connect(model.apply)
+    scheduler.start()  # interrupted downloads come back as paused
+    model.reload()
+    queue = attach_queue(window, model, scheduler)
     MainController(
         window,
         VideoFetcher(default_probe(binaries.ytdlp_options()), window),
@@ -86,11 +95,15 @@ def run_gui(initial_url: str | None = None) -> int:
 
     instance.message_received.connect(on_message)
     window.show()
+    queue.taskbar = TaskbarProgress(int(window.winId()))
+    queue._totals(overall(model.rows))
     if initial_url:
         window.open_url(initial_url)
     try:
         return app.exec()
     finally:
         scheduler.shutdown()  # running downloads are saved as paused
+        if queue.taskbar is not None:
+            queue.taskbar.close()
         store.close()
         instance.close()

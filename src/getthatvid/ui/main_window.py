@@ -309,8 +309,10 @@ class MainWindow(QMainWindow):
     def _set_tab(self, index: int, widget: QWidget) -> None:
         label = self.jobs_tabs.tabText(index)
         old = self.jobs_tabs.widget(index)
+        current = self.jobs_tabs.currentIndex()  # removing a tab would move it
         self.jobs_tabs.removeTab(index)
         self.jobs_tabs.insertTab(index, widget, label)
+        self.jobs_tabs.setCurrentIndex(current)
         old.deleteLater()
 
     def set_queue_widget(self, widget: QWidget) -> None:
