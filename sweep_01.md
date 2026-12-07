@@ -333,6 +333,15 @@ get-that-vid/
     - Not done here: a video link that also names a playlist (`watch?v=…&list=…`) shows the video only; there's no "choose from its playlist" button yet.
 - **M3.5 Queue view** · M · *Fixes F06*
   - Do: a model/view table with a progress delegate (phase, percent, speed, ETA), per-row action buttons (pause/resume/cancel/retry/open), multi-select, a right-click menu, drag to reorder, "clear finished" (done, failed and cancelled), and overall progress shown in the taskbar.
+  - Result (2026-12-07): `ui/queue_model.py` (the table model, plus Qt-free helpers for what a row says), `ui/queue_view.py` (view, delegates, controller) and `ui/taskbar.py`, wired up in `app.py`. 30 new tests in `test_queue_model.py` and `test_ui_queue.py`; they drive a real Scheduler and Store with M2.2's fake workers.
+    - The scheduler's listener goes through `QueueBridge`, which moves its calls onto the UI thread. The model keeps one row per job in queue order, adds new jobs where the store puts them, and redraws only the row that changed.
+    - Each row shows the title, a muted line with the choice ("720p", "Audio · MP3", clip, playlist), and a status line such as "Downloading video · 63% · 610 MB of 973 MB · 8.0 MB/s · 0:45 left", with a thin progress bar. The bar runs across the whole job: video 0–85%, audio 85–95%, then merging and converting. Failures show their plain-language title in the danger colour, with the explanation in a tooltip; automatic retries say "Will try again soon".
+    - Row buttons follow the state: Pause/Cancel, Resume/Cancel, Retry/Remove, or Open/Show in folder. Double-clicking a finished row opens the file. Multi-select works with the right-click menu (pause, resume, retry, cancel, remove, open, show in folder, copy links, move to top/bottom), with Del (remove) and Space (pause or resume) on the Queue tab only.
+    - Removing or cancelling a download that isn't finished asks first and deletes its partial files. `Scheduler.remove` waits for the worker to stop, so it runs off the UI thread.
+    - Drag rows to reorder; the new order goes to the scheduler and the store. "Clear finished" removes done, failed and cancelled jobs (F06). "Pause all" holds new starts until "Resume all", which stays available while held (new `Scheduler.held`).
+    - The toolbar line says "1 downloading · 2 waiting · 1 paused · 1 failed · 49% overall". The status bar keeps its "N downloading · M queued". The taskbar button shows overall progress (green while downloading, yellow when only paused jobs are left, red when something failed), through `ITaskbarList3` with ctypes. Anything that goes wrong there just turns it off.
+    - Also fixed: putting a widget into the Queue tab switched the window to the History tab (`MainWindow._set_tab` now keeps the current tab).
+    - Checked by eye in light and dark with a job in every state, and end to end: "Me at the zoo" downloaded through the real worker, with every phase reaching the row; it ended as "Done · 727 KB" and the taskbar cleared.
 - **M3.6 History view** · S · *Depends M2.3*
 - **M3.7 Settings and first-run** · M
   - Do: settings tabs are General, Downloads, Network/Cookies, Updates, Privacy and Advanced (binary paths, log level). The first-run wizard covers the download folder, theme, crash-report consent and clipboard watch.
@@ -415,7 +424,7 @@ get-that-vid/
 | M3.2 | Preview card | S | ☑ 2026-12-07 |
 | M3.3 | Simple and Advanced options | L | ☑ 2026-12-07 |
 | M3.4 | Playlist picker | M | ☑ 2026-12-07 |
-| M3.5 | Queue view | M | ☐ |
+| M3.5 | Queue view | M | ☑ 2026-12-07 |
 | M3.6 | History view | S | ☐ |
 | M3.7 | Settings and first-run | M | ☐ |
 | M3.8 | Clipboard, drag-drop, tray, notifications | M | ☐ |

@@ -289,6 +289,12 @@ class Scheduler:
         self.shutdown()
 
     @property
+    def held(self) -> bool:
+        """True after ``pause_all()`` until ``resume_all()``: nothing new starts."""
+        with self._cond:
+            return self._held
+
+    @property
     def running(self) -> list[int]:
         with self._cond:
             return list(self._runs)
