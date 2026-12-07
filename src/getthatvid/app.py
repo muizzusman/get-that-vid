@@ -7,6 +7,7 @@ settings and shows the main window.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -47,6 +48,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.core.urls import YouTubeUrl
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
+    from getthatvid.services.applog import JobLogs, set_level, setup_logging
     from getthatvid.services.history import History
     from getthatvid.services.scheduler import Scheduler
     from getthatvid.services.store import Store
@@ -55,6 +57,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
     from getthatvid.ui.first_run import FirstRunDialog, needs_first_run
     from getthatvid.ui.history_view import HistoryModel, attach_history
+    from getthatvid.ui.log_viewer import LogController
     from getthatvid.ui.queue_model import QueueBridge, QueueModel, overall
     from getthatvid.ui.queue_view import attach_queue
     from getthatvid.ui.settings_dialog import SettingsController
@@ -70,6 +73,9 @@ def run_gui(initial_url: str | None = None) -> int:
         return 0
 
     settings = load_settings(paths.settings_file)
+    memory_log = setup_logging(paths.logs_dir, settings.log_level)
+    logging.getLogger("getthatvid").info("%s %s starting", APP_NAME, __version__)
+    job_logs = JobLogs()
     app.setWindowIcon(app_icon())
     themes = ThemeManager(app, settings.theme)
     window = MainWindow()
@@ -87,9 +93,27 @@ def run_gui(initial_url: str | None = None) -> int:
     )
     model = QueueModel(store)
     bridge.event.connect(model.apply)
+    bridge.event.connect(job_logs.on_event)
+
+    def diagnostics() -> str:
+        from getthatvid.diagnose import collect
+        from getthatvid.services.applog import diagnostics_report
+
+        rows, problems = collect()  # probes the program versions too
+        return diagnostics_report(rows, problems, settings.to_dict(), memory_log.lines())
+
+    logs = LogController(
+        window,
+        memory_log,
+        job_logs,
+        diagnostics=diagnostics,
+        logs_dir=paths.logs_dir,
+        rows=model.get,
+    )
     scheduler.start()  # interrupted downloads come back as paused
     model.reload()
-    queue = attach_queue(window, model, scheduler)
+    queue = attach_queue(window, model, scheduler, show_log=logs.show_job_log)
+    queue.removed.connect(logs.forget)
     history_model = HistoryModel(store)
     history_model.reload()
     history = attach_history(
@@ -160,8 +184,10 @@ def run_gui(initial_url: str | None = None) -> int:
         settings,
         lambda s: save_settings(s, paths.settings_file),
         apply_theme=themes.apply,
+        dialog_kw={"show_log": logs.show_app_log, "copy_diagnostics": logs.copy_diagnostics},
     )
     prefs.applied.connect(lambda _s: scheduler.settings_changed())
+    prefs.applied.connect(lambda s: set_level(s.log_level))
     window.show()
     if needs_first_run(settings):
         welcome = FirstRunDialog(settings, window, preview_theme=themes.apply)

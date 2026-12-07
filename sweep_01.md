@@ -86,7 +86,7 @@ Since we're rewriting (D18), each finding is either **fixed by design** in the n
 | F15 | 🟡 | **The subtitle list is unusable**: auto captions list 100+ machine-translated languages, with no search or "original language" shortcut. Embedding into an audio-only file fails. | M1.4, M3.3 |
 | F16 | 🟡 | **Live streams, premieres, members-only and age-restricted videos** aren't detected, and the errors are raw yt-dlp text. | M1.10, M4.3 |
 | F17 | 🟡 | **Settings are saved next to the exe**, which isn't writable under `Program Files`, and save errors are silently ignored. | M1.1 |
-| F18 | 🟡 | **No log file or diagnostics.** User bug reports would have nothing to go on. | M5.1 |
+| F18 | 🟡 | **No log file or diagnostics.** User bug reports would have nothing to go on. | M3.9, M5.1 |
 | F19 | 🟡 | **No disk space check, no notifications, and the queue is lost on restart.** | M2, M3.8, M4.5 |
 | F20 | ⚪ | **`requirements.txt` is UTF-16** (pip freeze piped through PowerShell) and mixes build tools with app dependencies. | M0.3 |
 | F21 | ⚪ | **One-file PyInstaller build**: slow start, more antivirus false positives, and yt-dlp can't update itself. | M6.1 |
@@ -373,6 +373,12 @@ get-that-vid/
     - Checked by eye in light and dark (toast, links picker), and in the real app with a temporary `GETTHATVID_HOME`. A link copied from another program showed the toast. Two dropped links were looked up with their real titles. Closing hid the window to the tray with the notice, and Quit from the tray exited cleanly.
 - **M3.9 Log viewer and diagnostics** · S · *Fixes F18*
   - Do: a log viewer per job and for the whole app. "Copy diagnostics" collects versions, settings with private data scrubbed, and the last 200 log lines.
+  - **Result (2026-12-07):**
+    - **App log** (`services/applog.py`): the "getthatvid" logger writes `logspp.log` (rotating, 5 files of 2 MB) and keeps the last 5,000 lines in memory. "Log detail" in Settings now takes effect at once. M5.1 still owns crash logging and anything more around log files.
+    - **Job logs:** each download keeps its own short log, built from the scheduler's events: started, paused, finished, yt-dlp's warnings and errors, and the full error text when it fails or waits to retry. Every line also goes to the app log as "job N: …". For a job that failed before a restart, the saved error is shown instead.
+    - **Viewer** (`ui/log_viewer.py`): one dialog for the app log (Ctrl+Shift+L, or Settings > Advanced > View log) and one per job ("Show log" in a queue row's menu). It has a "warnings and errors" filter, a find box, Copy, and Open log folder, and it refreshes while open. Opened from Settings, it sits above that dialog, so the modal dialog doesn't block it.
+    - **Copy diagnostics** (in the viewer and in Settings > Advanced): versions and programs from `diagnose.collect()`, the settings, and the last 200 log lines. Private data is hidden: the home folder becomes `%USERPROFILE%`, the user name becomes `<user>`, the cookies file shows only whether it's set, and settings this version doesn't know show as `<hidden>`.
+    - Checked by eye in light and dark, and in the real app with a temporary `GETTHATVID_HOME`: `app.log` was written, the viewer opened, and the copied diagnostics had no user name or home path in them.
 
 ### M4 — Feature completeness
 **Goal:** every v1 feature you asked for works end to end. **Exit:** feature checklist (5.x) all ✅.
@@ -452,7 +458,7 @@ get-that-vid/
 | M3.6 | History view | S | ☑ 2026-12-07 |
 | M3.7 | Settings and first-run | M | ☑ 2026-12-07 |
 | M3.8 | Clipboard, drag-drop, tray, notifications | M | ☑ 2026-12-07 |
-| M3.9 | Log viewer and diagnostics | S | ☐ |
+| M3.9 | Log viewer and diagnostics | S | ☑ 2026-12-07 |
 | M4.1 | Thumbnail, metadata, chapters | S | ☐ |
 | M4.2 | Subtitles end to end | S | ☐ |
 | M4.3 | Browser cookies | M | ☐ |
