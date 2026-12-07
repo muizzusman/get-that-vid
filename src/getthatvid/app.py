@@ -47,7 +47,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.services.scheduler import Scheduler
     from getthatvid.services.store import Store
     from getthatvid.ui.controller import MainController
-    from getthatvid.ui.fetch import VideoFetcher, default_probe
+    from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
     from getthatvid.ui.theme import ThemeManager
 
     app = create_app()
@@ -75,6 +75,8 @@ def run_gui(initial_url: str | None = None) -> int:
         window,
         VideoFetcher(default_probe(binaries.ytdlp_options()), window),
         enqueue=lambda spec: scheduler.add([spec]),
+        lister=PlaylistFetcher(default_lister(binaries.ytdlp_options()), window),
+        filename_template=lambda: settings.filename_template,
     )
 
     def on_message(url: str) -> None:

@@ -80,16 +80,17 @@ def available_presets(options: VideoOptions) -> list[Preset]:
     return found
 
 
+def preset_choices(preset: Preset) -> dict[str, Any]:
+    """The JobSpec fields a preset sets. They hold for any video (no format,
+    track or subtitle IDs), so playlists use them too (M3.4)."""
+    if preset in (Preset.MP3, Preset.M4A):
+        output = AudioOutput.MP3 if preset is Preset.MP3 else AudioOutput.M4A
+        return {"mode": DownloadMode.AUDIO_ONLY, "audio_output": output, "embed_subtitles": False}
+    return {"max_resolution": _PRESET_HEIGHT.get(preset)}
+
+
 def preset_spec(preset: Preset, info: VideoInfo) -> JobSpec:
-    if preset is Preset.MP3:
-        return JobSpec.for_video(
-            info, mode=DownloadMode.AUDIO_ONLY, audio_output=AudioOutput.MP3, embed_subtitles=False
-        )
-    if preset is Preset.M4A:
-        return JobSpec.for_video(
-            info, mode=DownloadMode.AUDIO_ONLY, audio_output=AudioOutput.M4A, embed_subtitles=False
-        )
-    return JobSpec.for_video(info, max_resolution=_PRESET_HEIGHT.get(preset))
+    return JobSpec.for_video(info, **preset_choices(preset))
 
 
 # --- the plan line --------------------------------------------------------------------
@@ -251,6 +252,7 @@ __all__ = [
     "chosen_formats",
     "estimated_size",
     "plan",
+    "preset_choices",
     "preset_spec",
     "storyboard_frame",
 ]

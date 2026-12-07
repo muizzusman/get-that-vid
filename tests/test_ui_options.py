@@ -426,5 +426,7 @@ def test_checkbox_tick_image_ships_with_the_package(tokens):
     from getthatvid.ui.theme import DARK, LIGHT, stylesheet
 
     qss = stylesheet(DARK if tokens == "dark" else LIGHT)
-    path = re.search(r"image: url\(([^)]+)\)", qss).group(1)
-    assert path.endswith(f"check-{tokens}.svg") and Path(path).is_file()
+    paths = re.findall(r"image: url\(([^)]+)\)", qss)
+    names = {Path(p).name for p in paths}
+    assert names == {f"check-{tokens}.svg", f"chevron-{tokens}.svg"}
+    assert all(Path(p).is_file() for p in paths)
