@@ -343,6 +343,15 @@ get-that-vid/
     - Also fixed: putting a widget into the Queue tab switched the window to the History tab (`MainWindow._set_tab` now keeps the current tab).
     - Checked by eye in light and dark with a job in every state, and end to end: "Me at the zoo" downloaded through the real worker, with every phase reaching the row; it ended as "Done · 727 KB" and the taskbar cleared.
 - **M3.6 History view** · S · *Depends M2.3*
+  - Result (2026-12-07): `ui/history_view.py` (model, view, remove dialog, controller) on M2.3's `History` service, wired up in `app.py`. 15 new tests in `test_ui_history.py`, with the shell calls (open, Explorer, Recycle Bin) faked.
+    - Finished downloads are listed newest first. Each row shows the title, a muted line with channel and size, the save time ("Today 18:55", "Yesterday 17:01", "Thu 19:01", "2 Nov 2025"; full date in the tooltip) and Open / Show in folder buttons. The file path is in the title's tooltip. Rows load 200 at a time as you scroll.
+    - The search box (title, channel or video ID) filters after a 0.2 s pause and shows "Nothing matches “…”" when nothing does.
+    - A download appears at the top as it finishes (the scheduler's "history" event, through the same `QueueBridge` as the queue), if it fits the current search.
+    - A file that was moved or deleted is marked "File moved or deleted"; its row offers Download again and Remove instead. Opening such a file explains what happened, and Show in folder opens the folder it was in.
+    - Right-click menu: Open, Show in folder, Download again (same options; queued straight away), Copy link(s), Remove from history…. Double-click opens the file; Del removes, on the History tab only.
+    - Remove asks first. "Also move the files to the Recycle Bin" is off by default, and files are never deleted permanently. An entry whose files Windows won't recycle (open in a player, say) stays in the history, and the status bar says why.
+    - The queue's two-line title, row-button and hover-table pieces in `queue_view.py` now take what to show as a parameter, so both tabs share them.
+    - Checked by eye in light and dark (including a moved file and a search with no results), and end to end: "Me at the zoo" downloaded through the real worker appeared at the top of the history with its channel and size.
 - **M3.7 Settings and first-run** · M
   - Do: settings tabs are General, Downloads, Network/Cookies, Updates, Privacy and Advanced (binary paths, log level). The first-run wizard covers the download folder, theme, crash-report consent and clipboard watch.
 - **M3.8 Clipboard, drag-drop, tray and notifications** · M · *D10, D19*
@@ -425,7 +434,7 @@ get-that-vid/
 | M3.3 | Simple and Advanced options | L | ☑ 2026-12-07 |
 | M3.4 | Playlist picker | M | ☑ 2026-12-07 |
 | M3.5 | Queue view | M | ☑ 2026-12-07 |
-| M3.6 | History view | S | ☐ |
+| M3.6 | History view | S | ☑ 2026-12-07 |
 | M3.7 | Settings and first-run | M | ☐ |
 | M3.8 | Clipboard, drag-drop, tray, notifications | M | ☐ |
 | M3.9 | Log viewer and diagnostics | S | ☐ |
