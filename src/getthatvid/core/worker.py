@@ -70,7 +70,9 @@ _PP_PHASES = {
     "EmbedSubtitle": Phase.EMBEDDING,
     "EmbedThumbnail": Phase.EMBEDDING,
     "FFmpegMetadata": Phase.EMBEDDING,
-    "FFmpegThumbnailsConvertor": Phase.EMBEDDING,
+    "FileTags": Phase.EMBEDDING,
+    "CoverArt": Phase.EMBEDDING,
+    # CoverToJpg runs before the download, so it has no phase of its own.
 }
 
 
@@ -283,9 +285,9 @@ def run_job(job: WorkerJob, events: EventWriter) -> int:
     events.emit("start", protocol=PROTOCOL_VERSION, pid=os.getpid(), video_id=job.spec.video_id)
     try:
         with yt_dlp.YoutubeDL(build_ytdlp_options(job, events)) as ydl:  # type: ignore[arg-type]
-            for pp in postprocessors(job.spec, ydl):
+            for pp, when in postprocessors(job.spec, ydl):
                 pp._progress_hooks = []  # add_post_processor registers ydl's hooks again
-                ydl.add_post_processor(pp, when="post_process")
+                ydl.add_post_processor(pp, when=when)
             if job.info is None:
                 events.progress(Phase.PROBING, force=True, pct=None)
                 info = ydl.extract_info(job.spec.url, download=False, process=False)

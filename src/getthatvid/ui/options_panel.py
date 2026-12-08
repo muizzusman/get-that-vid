@@ -599,6 +599,12 @@ class AdvancedPage(_VideoPage):
         picked = len(self.subtitle_keys())
         self.sub_count.setText(f"{picked} selected" if picked else "")
         self.sub_count.setVisible(bool(picked))
+        # WebM and WAV files can't hold a cover image (M4.1).
+        if audio_only:
+            no_cover = AudioOutput(self.audio_format_combo.currentData()) is AudioOutput.WAV
+        else:
+            no_cover = Container(self.container_combo.currentData()) is Container.WEBM
+        self.thumb_check.setVisible(not no_cover)
         self.clip_fields.setVisible(self.clip_check.isChecked())
         self.clip_error_label.setText(self.clip_error or "")
         self.clip_error_label.setVisible(bool(self.clip_error))

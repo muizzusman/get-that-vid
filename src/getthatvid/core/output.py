@@ -169,6 +169,42 @@ def audio_postprocessor(spec: JobSpec) -> dict[str, Any] | None:
     return pp
 
 
+# --- extras: cover art, tags and chapters (M4.1) --------------------------------------
+
+# Files yt-dlp's EmbedThumbnailPP can put a cover image in. WebM can't hold an
+# attachment and WAV has no picture tag, so those just go without.
+_NO_COVER_AUDIO = frozenset({AudioOutput.WAV})
+_NO_COVER_CONTAINERS = frozenset({"webm"})
+
+
+def can_embed_thumbnail(spec: JobSpec) -> bool:
+    """Whether the finished file can carry a cover image at all."""
+    if spec.mode is DownloadMode.AUDIO_ONLY:
+        return spec.audio_output not in _NO_COVER_AUDIO
+    return target_container(spec) not in _NO_COVER_CONTAINERS
+
+
+@dataclass(frozen=True)
+class EmbedPlan:
+    thumbnail: bool
+    metadata: bool
+    chapters: bool
+
+    @property
+    def tags(self) -> bool:
+        """FFmpegMetadataPP is needed (it writes both tags and chapters)."""
+        return self.metadata or self.chapters
+
+
+def embed_plan(spec: JobSpec) -> EmbedPlan:
+    """What actually gets embedded: the job's choices, minus what the file can't hold."""
+    return EmbedPlan(
+        thumbnail=spec.embed_thumbnail and can_embed_thumbnail(spec),
+        metadata=spec.embed_metadata,
+        chapters=spec.embed_chapters,
+    )
+
+
 # --- turning streams into an ffmpeg command ----------------------------------------
 
 

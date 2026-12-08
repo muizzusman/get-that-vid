@@ -66,6 +66,9 @@ def test_postprocessor_phases():
     assert postprocessor_phase("EnsureOutput") is Phase.CONVERTING
     assert postprocessor_phase("FFmpegExtractAudio") is Phase.CONVERTING
     assert postprocessor_phase("EmbedThumbnail") is Phase.EMBEDDING
+    assert postprocessor_phase("CoverArt") is Phase.EMBEDDING
+    assert postprocessor_phase("FileTags") is Phase.EMBEDDING
+    assert postprocessor_phase("CoverToJpg") is None  # runs before the download
     assert postprocessor_phase("MoveFiles") is None
 
 
@@ -181,7 +184,9 @@ def test_worker_events_are_ordered_and_file_is_made(server, media, tmp_path):
     assert kinds[0] == "start" and kinds[-1] == "done"
     phases = [e["phase"] for e in events if e["event"] == "progress"]
     order = [p for i, p in enumerate(phases) if i == 0 or phases[i - 1] != p]
-    assert order == ["downloading_video", "downloading_audio", "merging", "converting", "done"]
+    assert order == [
+        "downloading_video", "downloading_audio", "merging", "converting", "embedding", "done"
+    ]  # fmt: skip
     files = events[-1]["files"]
     assert events[-1]["channel"] == "Local channel"
     assert files == [str((out / "Local test [abcdefghijk].mp4").resolve())]
@@ -192,7 +197,9 @@ def test_worker_events_are_ordered_and_file_is_made(server, media, tmp_path):
 @needs_ffmpeg
 def test_killed_download_resumes_from_part_file(server, media, tmp_path):
     out = tmp_path / "out"
-    spec = JobSpec(video_id=VID, title="Big", mode=DownloadMode.AUDIO_ONLY)
+    # Extras off: tags would rewrite the file, and this test compares bytes.
+    spec = JobSpec(video_id=VID, title="Big", mode=DownloadMode.AUDIO_ONLY,
+                   embed_metadata=False, embed_chapters=False)  # fmt: skip
     job = _job(spec, out, make_info(server, media, video=False, audio="big.m4a"))
 
     Media.delay = 0.05  # ~320 KB/s: about 7 s for the whole file

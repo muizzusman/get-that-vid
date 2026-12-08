@@ -155,6 +155,26 @@ def test_advanced_shows_tracks_chapters_and_no_hdr_when_the_video_has_them(ui):
     assert not a._video_form.isRowVisible(a.hdr_check)
 
 
+def test_cover_art_box_hides_for_files_that_cant_hold_one(ui):
+    ui.show("hdr_4k60")
+    ui.mode(ADVANCED)
+    a = ui.adv
+
+    def pick(box, data):
+        box.setCurrentIndex(box.findData(data))
+
+    assert a.thumb_check.isVisibleTo(a)  # MP4
+    pick(a.container_combo, Container.WEBM)
+    assert not a.thumb_check.isVisibleTo(a)
+    pick(a.container_combo, Container.MKV)
+    assert a.thumb_check.isVisibleTo(a)
+    pick(a.mode_combo, DownloadMode.AUDIO_ONLY)
+    pick(a.audio_format_combo, AudioOutput.WAV)
+    assert not a.thumb_check.isVisibleTo(a)
+    pick(a.audio_format_combo, AudioOutput.MP3)
+    assert a.thumb_check.isVisibleTo(a)
+
+
 def test_codecs_this_video_lacks_say_they_convert(ui):
     ui.show("hdr_4k60")  # no HEVC on YouTube
     a = ui.adv
