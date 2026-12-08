@@ -31,6 +31,10 @@ Q, R, P, D, F, C = (
 )  # fmt: skip
 
 
+# These tests compare the file with the served bytes, and tags would rewrite it.
+_NO_TAGS = {"embed_metadata": False, "embed_chapters": False}
+
+
 def spec(n: int = 0, **kw) -> JobSpec:
     return JobSpec(video_id=f"vid{n:08d}", title=f"Video {n}", **kw)
 
@@ -659,7 +663,9 @@ def test_three_real_downloads_with_pause_resume_and_cancel(server, media, tmp_pa
         vid = f"localvid{i:03d}"
         infos[vid] = make_info(server, media, video=False, audio="big.m4a", video_id=vid,
                                title=f"Song {i}")  # fmt: skip
-        specs.append(JobSpec(video_id=vid, title=f"Song {i}", mode=DownloadMode.AUDIO_ONLY))
+        specs.append(
+            JobSpec(video_id=vid, title=f"Song {i}", mode=DownloadMode.AUDIO_ONLY, **_NO_TAGS)
+        )
 
     Media.delay = 0.02  # ~800 KB/s each: about 3 s per file
     s = Scheduler(store, tmp_path / "runtime", settings=lambda: settings,
@@ -728,7 +734,9 @@ def test_app_killed_mid_download_resumes_after_restart(server, media, tmp_path):
     Media.delay = 0.03
     first = scheduler()
     first.start()
-    (jid,) = first.add([JobSpec(video_id=vid, title="Crash", mode=DownloadMode.AUDIO_ONLY)])
+    (jid,) = first.add(
+        [JobSpec(video_id=vid, title="Crash", mode=DownloadMode.AUDIO_ONLY, **_NO_TAGS)]
+    )
     wait_for(lambda: (store.get_job(jid).bytes or 0) > 300_000, 30, "download under way")
     first.shutdown()  # kills the worker tree, like the app dying...
     store.set_state(jid, R)  # ...but a real crash leaves the row "running"

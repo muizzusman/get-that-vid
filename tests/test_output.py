@@ -71,8 +71,8 @@ def test_audio_postprocessor(output, expected):
 
 
 def test_ytdlp_output_options():
-    assert ytdlp_output_options(spec()) == {"merge_output_format": "mp4"}
-    assert ytdlp_output_options(spec(mode=DownloadMode.VIDEO_ONLY)) == {}
+    assert ytdlp_output_options(spec()) == {"merge_output_format": "mp4", "writethumbnail": True}
+    assert ytdlp_output_options(spec(mode=DownloadMode.VIDEO_ONLY, embed_thumbnail=False)) == {}
     audio_only = ytdlp_output_options(spec(mode=DownloadMode.AUDIO_ONLY))
     assert audio_only["postprocessors"][0]["key"] == "FFmpegExtractAudio"
 

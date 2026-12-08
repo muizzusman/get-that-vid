@@ -384,6 +384,14 @@ get-that-vid/
 **Goal:** every v1 feature you asked for works end to end. **Exit:** feature checklist (5.x) all ✅.
 
 - **M4.1 Thumbnail, metadata and chapters** · S · uses yt-dlp's `EmbedThumbnail`, `FFmpegMetadata` (chapters) and `FFmpegThumbnailsConvertor` (WebP to JPG), with the order checked against M1.6.
+  - **Result (2026-12-08):**
+    - `output.embed_plan(spec)` decides what goes in the file: the job's three Extras choices, minus a cover for files that can't hold one (WebM, WAV). The Advanced panel hides "Thumbnail as cover art" for those two.
+    - `postprocess.postprocessors()` now returns `(pp, when)` pairs in a fixed order: `CoverToJpgPP` (WebP to JPG, before the download), `EnsureOutputPP`, `FileTagsPP` (title, channel, date, description and chapters), then `CoverArtPP`. Audio-only jobs skip `EnsureOutputPP`; yt-dlp's `FFmpegExtractAudio` runs first. Tags and cover come after the conversion step, because it can change the container. This is the same order as yt-dlp's own command line.
+    - The three steps are optional: if one fails (for example a broken thumbnail), the job still finishes, with a "… was skipped" warning in the job log, and the image and temp files are cleaned up.
+    - Clips get the right chapters, because yt-dlp shifts and trims them to the clip range.
+    - The local test server now serves a WebP thumbnail and chapters. `tests/test_embed.py` (20 tests, plus one UI test) checks MP4, MKV and MP3 with ffprobe (cover, tags, chapters, no leftover files), all extras off, WebM, and a broken thumbnail. Byte-comparing resume tests turn tags off.
+    - Checked on "Me at the zoo": the MP4 and MP3 each got a JPG cover, title, channel and date, and the video's three chapters.
+    - Known gap: if a file called `Title [id].jpg` is already in the folder, yt-dlp uses it as the cover and then deletes it. This is rare, and left as is.
 - **M4.2 Subtitles end to end** · S · embed for MP4 (mov_text) and MKV, save as separate SRT/VTT, and automatically switch off embedding for audio-only jobs.
 - **M4.3 Browser cookies** · M · *Fixes F16*
   - Do: sources are none, Firefox, Chrome, Edge, Brave, or a `cookies.txt` file. Detect when Chromium's cookie database is locked or protected by app-bound encryption, and give guidance (close the browser, use Firefox, or export cookies.txt). Cookies are never stored by the app.
@@ -459,7 +467,7 @@ get-that-vid/
 | M3.7 | Settings and first-run | M | ☑ 2026-12-07 |
 | M3.8 | Clipboard, drag-drop, tray, notifications | M | ☑ 2026-12-07 |
 | M3.9 | Log viewer and diagnostics | S | ☑ 2026-12-07 |
-| M4.1 | Thumbnail, metadata, chapters | S | ☐ |
+| M4.1 | Thumbnail, metadata, chapters | S | ☑ 2026-12-08 |
 | M4.2 | Subtitles end to end | S | ☐ |
 | M4.3 | Browser cookies | M | ☐ |
 | M4.4 | Live and premieres | S | ☐ |

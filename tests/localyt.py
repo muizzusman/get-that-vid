@@ -90,7 +90,14 @@ def make_media(d: Path) -> dict[str, bytes]:
     # ~2.4 MB of audio, big enough to kill mid-download when throttled.
     subprocess.run([*run, "-f", "lavfi", "-i", "anoisesrc=d=60:a=0.5", "-c:a", "aac",
                     "-b:a", "320k", str(d / "big.m4a")], check=True)  # fmt: skip
-    return {name: (d / name).read_bytes() for name in ("v.mp4", "a.m4a", "big.m4a")}
+    # A WebP thumbnail, like YouTube's (falls back to JPG if this ffmpeg has no libwebp).
+    frame = [*run, "-f", "lavfi", "-i", "testsrc2=s=160x90:d=1", "-frames:v", "1"]
+    thumb = d / "thumb.webp"
+    webp = subprocess.run([*frame, "-c:v", "libwebp", "-f", "webp", str(thumb)], check=False)
+    if webp.returncode != 0:
+        subprocess.run([*frame, "-f", "mjpeg", str(thumb)], check=True)
+    names = ("v.mp4", "a.m4a", "big.m4a", "thumb.webp")
+    return {name: (d / name).read_bytes() for name in names}
 
 
 def make_info(
@@ -101,6 +108,8 @@ def make_info(
     audio: str = "a.m4a",
     video_id: str = VID,
     title: str = "Local test",
+    thumbnail: bool = False,
+    chapters: list[dict] | None = None,
 ) -> dict:
     formats = [
         {"format_id": "140", "url": f"{base}/{audio}", "ext": "m4a", "protocol": "http",
@@ -113,8 +122,14 @@ def make_info(
              "vcodec": "avc1.4d401e", "acodec": "none", "width": 320, "height": 240,
              "fps": 30, "filesize": len(media["v.mp4"])}
         )  # fmt: skip
-    return {
+    info = {
         "_type": "video", "id": video_id, "title": title, "formats": formats,
         "extractor": "youtube", "extractor_key": "Youtube", "channel": "Local channel",
+        "uploader": "Local channel", "upload_date": "20261208",
         "webpage_url": f"https://www.youtube.com/watch?v={video_id}", "duration": 2,
     }  # fmt: skip
+    if thumbnail:
+        info["thumbnails"] = [{"id": "0", "url": f"{base}/thumb.webp", "preference": 1}]
+    if chapters is not None:
+        info["chapters"] = chapters
+    return info

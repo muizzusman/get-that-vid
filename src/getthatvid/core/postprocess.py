@@ -15,8 +15,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
-from yt_dlp.utils import PostProcessingError
+from yt_dlp.postprocessor.embedthumbnail import EmbedThumbnailPP
+from yt_dlp.postprocessor.ffmpeg import (
+    FFmpegMetadataPP,
+    FFmpegPostProcessor,
+    FFmpegThumbnailsConvertorPP,
+)
+from yt_dlp.utils import PostProcessingError, prepend_extension
 
 from getthatvid.core.jobspec import DownloadMode, JobSpec
 from getthatvid.core.output import (
@@ -24,6 +29,7 @@ from getthatvid.core.output import (
     Encoder,
     VideoCodec,
     audio_postprocessor,
+    embed_plan,
     merge_format,
     pick_encoder,
     plan_conversion,
@@ -150,26 +156,93 @@ class EnsureOutputPP(FFmpegPostProcessor):
         return [], info
 
 
-def ytdlp_output_options(spec: JobSpec) -> dict[str, Any]:
-    """The yt-dlp options for the output side of *spec* (merging, audio extraction).
+# --- extras: cover art, tags and chapters (M4.1) --------------------------------------
 
-    EnsureOutputPP itself is added with ``YoutubeDL.add_post_processor``
-    (see postprocessors()), because it needs the JobSpec.
+
+class _Optional:
+    """Mixin for the cosmetic steps: if one fails, the download is still good,
+    so it becomes a warning instead of a failed job. Its temp file and the
+    downloaded cover image are cleaned up."""
+
+    WHAT = "This step"
+
+    def run(self, info: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+        try:
+            return super().run(info)  # type: ignore[misc]
+        except Exception as exc:  # a cover or tag problem must not lose the video
+            self.report_warning(f"{self.WHAT} was skipped: {exc}")  # type: ignore[attr-defined]
+            if path := info.get("filepath"):
+                Path(prepend_extension(path, "temp")).unlink(missing_ok=True)
+            return _cover_files(info), info
+
+
+def _cover_files(info: dict[str, Any]) -> list[str]:
+    return [t["filepath"] for t in info.get("thumbnails") or [] if t.get("filepath")]
+
+
+class CoverToJpgPP(_Optional, FFmpegThumbnailsConvertorPP):
+    """YouTube's WebP thumbnails become JPG (runs before the download): JPG
+    covers show up everywhere, including Explorer and older players."""
+
+    WHAT = "Converting the thumbnail"
+
+    def __init__(self, downloader: Any = None) -> None:
+        super().__init__(downloader, format="jpg")
+
+
+class FileTagsPP(_Optional, FFmpegMetadataPP):
+    """Title, channel, date and description tags, and the chapter list."""
+
+    WHAT = "Adding title, channel and chapters"
+
+    def __init__(self, downloader: Any, *, metadata: bool, chapters: bool) -> None:
+        super().__init__(
+            downloader, add_metadata=metadata, add_chapters=chapters, add_infojson=False
+        )
+
+
+class CoverArtPP(_Optional, EmbedThumbnailPP):
+    """The thumbnail as cover art; the image file is deleted afterwards."""
+
+    WHAT = "Adding the cover image"
+
+
+def ytdlp_output_options(spec: JobSpec) -> dict[str, Any]:
+    """The yt-dlp options for the output side of *spec* (merging, audio extraction,
+    fetching the thumbnail).
+
+    The postprocessors that need the JobSpec or must run in a fixed order are
+    added with ``YoutubeDL.add_post_processor`` (see postprocessors()).
     """
     opts: dict[str, Any] = {}
     if (fmt := merge_format(spec)) is not None and spec.mode is DownloadMode.VIDEO:
         opts["merge_output_format"] = fmt
     if (pp := audio_postprocessor(spec)) is not None:
         opts["postprocessors"] = [pp]
+    if embed_plan(spec).thumbnail:
+        opts["writethumbnail"] = True
     return opts
 
 
-def postprocessors(spec: JobSpec, downloader: Any) -> list[FFmpegPostProcessor]:
-    """PP instances to add, in order, with ``when="post_process"``.
+def postprocessors(spec: JobSpec, downloader: Any) -> list[tuple[FFmpegPostProcessor, str]]:
+    """``(postprocessor, when)`` pairs to add, in this order.
 
-    Must run before subtitle/thumbnail embedding (added in later tasks), so
-    those see the final container.
+    yt-dlp runs the ones from the options first (FFmpegExtractAudio for
+    audio-only jobs), then these. The order matters: the conversion step can
+    change the container, so tags, chapters and the cover come after it (in
+    the same order as yt-dlp's own command line). The thumbnail is turned into
+    a JPG before the download starts.
     """
-    if spec.mode is DownloadMode.AUDIO_ONLY:
-        return []
-    return [EnsureOutputPP(downloader, spec)]
+    plan = embed_plan(spec)
+    pps: list[tuple[FFmpegPostProcessor, str]] = []
+    if plan.thumbnail:
+        pps.append((CoverToJpgPP(downloader), "before_dl"))
+    if spec.mode is not DownloadMode.AUDIO_ONLY:
+        pps.append((EnsureOutputPP(downloader, spec), "post_process"))
+    if plan.tags:
+        pps.append(
+            (FileTagsPP(downloader, metadata=plan.metadata, chapters=plan.chapters), "post_process")
+        )
+    if plan.thumbnail:
+        pps.append((CoverArtPP(downloader), "post_process"))
+    return pps
