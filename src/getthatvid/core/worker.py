@@ -71,6 +71,7 @@ _PP_PHASES = {
     "EmbedThumbnail": Phase.EMBEDDING,
     "FFmpegMetadata": Phase.EMBEDDING,
     "FileTags": Phase.EMBEDDING,
+    "Subtitles": Phase.EMBEDDING,
     "CoverArt": Phase.EMBEDDING,
     # CoverToJpg runs before the download, so it has no phase of its own.
 }

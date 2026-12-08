@@ -36,6 +36,7 @@ from getthatvid.core.output import (
     required_video_codec,
     target_container,
 )
+from getthatvid.core.subtitles import SubtitlesPP, subtitle_mode
 
 log = logging.getLogger(__name__)
 
@@ -229,8 +230,8 @@ def postprocessors(spec: JobSpec, downloader: Any) -> list[tuple[FFmpegPostProce
 
     yt-dlp runs the ones from the options first (FFmpegExtractAudio for
     audio-only jobs), then these. The order matters: the conversion step can
-    change the container, so tags, chapters and the cover come after it (in
-    the same order as yt-dlp's own command line). The thumbnail is turned into
+    change the container, so subtitles, tags, chapters and the cover come
+    after it (in the same order as yt-dlp's own command line). The thumbnail is turned into
     a JPG before the download starts.
     """
     plan = embed_plan(spec)
@@ -239,6 +240,8 @@ def postprocessors(spec: JobSpec, downloader: Any) -> list[tuple[FFmpegPostProce
         pps.append((CoverToJpgPP(downloader), "before_dl"))
     if spec.mode is not DownloadMode.AUDIO_ONLY:
         pps.append((EnsureOutputPP(downloader, spec), "post_process"))
+    if subtitle_mode(spec) is not None:
+        pps.append((SubtitlesPP(downloader, spec), "post_process"))
     if plan.tags:
         pps.append(
             (FileTagsPP(downloader, metadata=plan.metadata, chapters=plan.chapters), "post_process")

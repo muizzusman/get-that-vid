@@ -88,11 +88,10 @@ def test_unavailable_choices_reported(info, options):
     assert any("4:3" in p for p in problems)
 
 
-def test_embedding_subtitles_in_audio_only_is_a_problem(info, options):
+def test_audio_only_with_embedded_subtitles_is_not_a_problem(info, options):
+    # M4.2: audio-only jobs save subtitles as separate files instead of failing.
     spec = JobSpec.for_video(info, mode=DownloadMode.AUDIO_ONLY, subtitles=("manual:en",))
-    assert any("audio-only" in p for p in spec.problems(options))
-    ok = spec.with_changes(embed_subtitles=False)
-    assert ok.problems(options) == []
+    assert spec.problems(options) == []
 
 
 def test_clip_range_validation():
