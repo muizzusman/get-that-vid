@@ -279,13 +279,12 @@ def _final_files(result: dict[str, Any]) -> list[str]:
 
 def run_job(job: WorkerJob, events: EventWriter) -> int:
     """Download *job*, reporting through *events*. Returns the exit code."""
-    import yt_dlp
-
+    from getthatvid.core.cookies import youtube_dl
     from getthatvid.core.postprocess import postprocessors
 
     events.emit("start", protocol=PROTOCOL_VERSION, pid=os.getpid(), video_id=job.spec.video_id)
     try:
-        with yt_dlp.YoutubeDL(build_ytdlp_options(job, events)) as ydl:  # type: ignore[arg-type]
+        with youtube_dl(build_ytdlp_options(job, events)) as ydl:
             for pp, when in postprocessors(job.spec, ydl):
                 pp._progress_hooks = []  # add_post_processor registers ydl's hooks again
                 ydl.add_post_processor(pp, when=when)

@@ -82,10 +82,11 @@ class VideoFetcher(QObject):
             self.fetched.emit(token, info, options)
 
 
-def default_probe(base_opts: dict[str, Any]) -> Probe:
+def default_probe(base_opts: Callable[[], dict[str, Any]]) -> Probe:
+    """*base_opts* is called for each lookup, so changed settings (cookies) apply at once."""
     from getthatvid.core.probe import probe_video
 
-    return lambda url: probe_video(url, base_opts)
+    return lambda url: probe_video(url, base_opts())
 
 
 # --- playlists and channels (M3.4) ----------------------------------------------------
@@ -203,12 +204,12 @@ class PlaylistFetcher(QObject):
             self.failed.emit(token, error)
 
 
-def default_lister(base_opts: dict[str, Any]) -> Lister:
+def default_lister(base_opts: Callable[[], dict[str, Any]]) -> Lister:
     from getthatvid.core.picker import listing_limit
     from getthatvid.core.probe import list_playlist
 
     return lambda url, cancel: list_playlist(
-        url, base_opts, cancel=cancel, limit=listing_limit(url.playlist_id)
+        url, base_opts(), cancel=cancel, limit=listing_limit(url.playlist_id)
     )
 
 

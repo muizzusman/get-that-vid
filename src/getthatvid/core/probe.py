@@ -26,6 +26,7 @@ from typing import Any
 import yt_dlp
 from yt_dlp.utils import DownloadError, ExtractorError
 
+from getthatvid.core.cookies import CookieFileError, youtube_dl
 from getthatvid.core.models import PlaylistEntry, PlaylistHeader, VideoInfo
 from getthatvid.core.urls import UrlKind, YouTubeUrl, parse_youtube_url
 
@@ -96,9 +97,9 @@ def probe_video(url: YouTubeUrl | str, base_opts: dict[str, Any] | None = None) 
     source_url = parsed.canonical_url
 
     try:
-        with yt_dlp.YoutubeDL(build_opts(base_opts, noplaylist=True)) as ydl:
+        with youtube_dl(build_opts(base_opts, noplaylist=True)) as ydl:
             info = ydl.extract_info(source_url, download=False)
-    except (DownloadError, ExtractorError) as exc:
+    except (DownloadError, ExtractorError, CookieFileError) as exc:
         raise ProbeError(clean_message(exc)) from exc
 
     if not isinstance(info, dict) or info.get("_type") == "playlist" or not info.get("id"):
@@ -190,7 +191,10 @@ def list_playlist(
     if limit is not None:
         overrides["playlistend"] = limit
 
-    ydl = yt_dlp.YoutubeDL(build_opts(base_opts, **overrides))
+    try:
+        ydl = youtube_dl(build_opts(base_opts, **overrides))
+    except CookieFileError as exc:
+        raise ProbeError(str(exc)) from exc
     ydl.__enter__()
     try:
         info = ydl.extract_info(target, download=False, process=False)

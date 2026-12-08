@@ -21,6 +21,7 @@ class Media(BaseHTTPRequestHandler):
     files: dict[str, bytes] = {}  # noqa: RUF012 - set per test
     delay = 0.0  # seconds per 16 KiB chunk (throttle)
     ranges: list[int] = []  # noqa: RUF012 - start offsets requested
+    cookies: list[str] = []  # noqa: RUF012 - Cookie headers received
 
     def log_message(self, *args):
         pass
@@ -51,6 +52,8 @@ class Media(BaseHTTPRequestHandler):
         self._headers(data)
 
     def do_GET(self):
+        if cookie := self.headers.get("Cookie"):
+            type(self).cookies.append(cookie)
         data = self.files.get(self.path)
         if data is None:
             self.send_error(404)
