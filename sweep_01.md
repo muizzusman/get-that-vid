@@ -403,6 +403,19 @@ get-that-vid/
     - Checked on "Me at the zoo": English and German embedded in the MP4 (`eng` and `deu`, named English and German), and a 5–12 s clip saved a .srt starting at 0:00.3 with the right lines.
 - **M4.3 Browser cookies** · M · *Fixes F16*
   - Do: sources are none, Firefox, Chrome, Edge, Brave, or a `cookies.txt` file. Detect when Chromium's cookie database is locked or protected by app-bound encryption, and give guidance (close the browser, use Firefox, or export cookies.txt). Cookies are never stored by the app.
+  - **Result (2026-12-08):**
+    - `core/cookies.py`: `cookie_options()` turns the setting into yt-dlp options. They're read fresh for every download and link lookup, so a change in Settings applies at once. `youtube_dl()` builds the YoutubeDL for both the worker and the probe.
+    - A cookies.txt file is read into memory, not passed as yt-dlp's `cookiefile`, because yt-dlp writes its whole cookie jar back to that file when it closes. A test checks that the file's bytes don't change after a download.
+    - Three new error codes, using messages captured live on this PC:
+      - `COOKIES_LOCKED`: Chrome is open ("Could not copy Chrome cookie database").
+      - `COOKIES_ENCRYPTED`: app-bound encryption; Edge gives "Failed to decrypt with DPAPI".
+      - `COOKIES_UNREADABLE`: the browser isn't installed, or the cookies.txt file is missing or invalid.
+
+      Each one tells the user what to do (close the browser, use Firefox, or export a cookies.txt file) and has the Use cookies action. `clean()` now also strips yt-dlp's doubled `ERROR: ERROR:` prefix.
+    - **Settings > Cookies:** a Check button reads the chosen source on a background thread, the way a download would. It says whether you're signed in to YouTube (by the SID or LOGIN_INFO cookie), or shows the plain-language error. Under Chrome, Edge and Brave, a note says Firefox or a cookies.txt file works most reliably.
+    - `tests/test_cookies.py` has 16 tests: options, the file never being rewritten, bad files, the check (signed in, signed out, locked, encrypted, missing browser), the probe and the worker reporting a missing file, a real worker run whose requests carry the file's cookies, and the Settings UI. The local test server now records Cookie headers.
+    - Checked on this PC: Chrome (open) showed the "close the browser" message, Edge showed the "locked cookies" message, and Firefox and Brave (not installed) showed "couldn't read the cookies".
+    - Not done here: the Use cookies action on failed jobs and fetch errors isn't a button yet. The error text gives the advice.
 - **M4.4 Live streams and premieres** · S · detect `is_live` and `was_live`. Options: "record from now" or "from the start" (`live_from_start`), or "wait for the premiere". Progress shows elapsed time instead of a percentage.
 - **M4.5 Free disk space check** · S · estimate size from `filesize` or `filesize_approx` (with a 1.1× margin for merging). Warn before starting if the destination doesn't have enough free space.
 
@@ -477,7 +490,7 @@ get-that-vid/
 | M3.9 | Log viewer and diagnostics | S | ☑ 2026-12-07 |
 | M4.1 | Thumbnail, metadata, chapters | S | ☑ 2026-12-08 |
 | M4.2 | Subtitles end to end | S | ☑ 2026-12-08 |
-| M4.3 | Browser cookies | M | ☐ |
+| M4.3 | Browser cookies | M | ☑ 2026-12-08 |
 | M4.4 | Live and premieres | S | ☐ |
 | M4.5 | Disk space check | S | ☐ |
 | M5.1 | Logging | S | ☐ |

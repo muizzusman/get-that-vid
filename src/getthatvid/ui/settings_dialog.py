@@ -14,6 +14,7 @@ needs a restart. Advanced also has "View log" and "Copy diagnostics" (M3.9).
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import fields, replace
 from enum import StrEnum
@@ -65,6 +66,8 @@ COLLISION_LABEL = {
     CollisionPolicy.SKIP: "Skip the download",
     CollisionPolicy.OVERWRITE: "Replace the old file",
 }
+CHROMIUM_SOURCES = frozenset({CookieSource.CHROME, CookieSource.EDGE, CookieSource.BRAVE})
+
 COOKIE_LABEL = {
     CookieSource.NONE: "Don't use cookies",
     CookieSource.FIREFOX: "Firefox",
@@ -180,7 +183,15 @@ class FolderField(QWidget):
         return self.edit.text().strip()
 
 
+def _check_cookies(source: CookieSource, file: str) -> Any:
+    from getthatvid.core.cookies import check_cookies
+
+    return check_cookies(source, file)
+
+
 class SettingsDialog(QDialog):
+    _cookies_checked = Signal(int, object)  # token, CookieCheck (from a worker thread)
+
     def __init__(
         self,
         settings: Settings,
@@ -191,8 +202,12 @@ class SettingsDialog(QDialog):
         start_tab: str | None = None,
         show_log: Callable[[QWidget], Any] | None = None,
         copy_diagnostics: Callable[[], Any] | None = None,
+        check_cookies: Callable[[CookieSource, str], Any] = _check_cookies,
     ) -> None:
         super().__init__(parent)
+        self._check_cookies_fn = check_cookies
+        self._check_token = 0
+        self._cookies_checked.connect(self._show_cookie_check)
         self._show_log, self._copy_diagnostics = show_log, copy_diagnostics
         self.setWindowTitle("Settings")
         self.setObjectName("settingsDialog")
@@ -338,8 +353,28 @@ class SettingsDialog(QDialog):
             s.cookies_file, "cookies.txt", self._pick_file, "Choose a cookies.txt file"
         )
         form.addRow("File", self.cookies_file)
+        self.cookies_check_button = QPushButton("Check")
+        self.cookies_check_button.setObjectName("checkCookies")
+        self.cookies_check_button.setToolTip(
+            "Read the cookies now, the way a download would, and say whether you're signed in"
+        )
+        self.cookies_check_button.clicked.connect(self.check_cookies)
+        row = QHBoxLayout()
+        row.addWidget(self.cookies_check_button)
+        row.addStretch(1)
+        form.addRow("", row)
+        self.cookies_result = hint("", 360)
+        self.cookies_result.setObjectName("cookiesResult")
+        form.addRow(self.cookies_result)
+        self.cookies_note = hint(
+            "Chrome, Edge and Brave lock their cookies while they're open, and newer versions "
+            "don't let other apps read them at all. Firefox, or a cookies.txt file exported "
+            "with a browser extension, works most reliably.",
+            360,
+        )
+        form.addRow(self.cookies_note)
         self.cookies_combo.currentIndexChanged.connect(self._cookies_changed)
-        self.cookies_file.changed.connect(self._validate)
+        self.cookies_file.changed.connect(self._cookies_changed)
         self._cookies_changed()
         return page
 
@@ -433,12 +468,55 @@ class SettingsDialog(QDialog):
 
     # --- cookies --------------------------------------------------------------------------
 
-    def _cookies_changed(self) -> None:
-        is_file = chosen(self.cookies_combo, CookieSource) is CookieSource.FILE
+    def _cookies_changed(self, *_: Any) -> None:
+        source = chosen(self.cookies_combo, CookieSource)
+        is_file = source is CookieSource.FILE
         form = self.cookies_file.parentWidget().layout()
         assert isinstance(form, QFormLayout)
         form.setRowVisible(self.cookies_file, is_file)
+        self.cookies_check_button.setEnabled(
+            source is not CookieSource.NONE and (not is_file or bool(self.cookies_file.text()))
+        )
+        self.cookies_note.setVisible(source in CHROMIUM_SOURCES)
+        self._check_token += 1  # a check still running is about the old choice
+        self.cookies_result.setText("")
+        self.cookies_result.setVisible(False)
         self._validate()
+
+    def check_cookies(self) -> None:
+        """Read the chosen cookies on a background thread (Chrome's database can be slow)."""
+        self._check_token += 1
+        token = self._check_token
+        source = chosen(self.cookies_combo, CookieSource)
+        file = self.cookies_file.text()
+        self.cookies_check_button.setEnabled(False)
+        self.cookies_result.setText("Checking…")
+        self.cookies_result.setProperty("role", "")
+        self.cookies_result.setVisible(True)
+
+        def work() -> None:
+            try:
+                result = self._check_cookies_fn(source, file)
+            except Exception as exc:  # a bug in the check must not kill the thread silently
+                from getthatvid.core.cookies import CookieCheck
+                from getthatvid.core.errors import classify
+
+                result = CookieCheck(error=classify(exc))
+            self._cookies_checked.emit(token, result)
+
+        threading.Thread(target=work, name="cookie-check", daemon=True).start()
+
+    def _show_cookie_check(self, token: int, result: Any) -> None:
+        if token != self._check_token:
+            return
+        self.cookies_check_button.setEnabled(True)
+        self.cookies_result.setText(result.summary)
+        self.cookies_result.setProperty("role", "" if result.ok else "error")
+        if result.error is not None:  # the error already gives the same advice
+            self.cookies_note.setVisible(False)
+        self.cookies_result.style().unpolish(self.cookies_result)
+        self.cookies_result.style().polish(self.cookies_result)
+        self.cookies_result.setVisible(True)
 
     # --- validation and result ---------------------------------------------------------------
 

@@ -18,7 +18,7 @@ from enum import StrEnum
 from typing import Any
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
-_PREFIX_RE = re.compile(r"^(?:ERROR:\s*)?(?:\[[\w:]+\]\s*)?(?:[\w-]{11}:\s*)?")
+_PREFIX_RE = re.compile(r"^(?:ERROR:\s*)*(?:\[[\w:]+\]\s*)?(?:[\w-]{11}:\s*)?")
 # yt-dlp appends command-line advice that means nothing to app users.
 _CLI_TAIL_RE = re.compile(
     r"\s*(?:Use --cookies|If you are using an outdated|Please report this issue|"
@@ -42,6 +42,9 @@ class ErrorCode(StrEnum):
     DISK_FULL = "DISK_FULL"
     PERMISSION_DENIED = "PERMISSION_DENIED"
     NETWORK = "NETWORK"
+    COOKIES_LOCKED = "COOKIES_LOCKED"
+    COOKIES_ENCRYPTED = "COOKIES_ENCRYPTED"
+    COOKIES_UNREADABLE = "COOKIES_UNREADABLE"
     UNKNOWN = "UNKNOWN"
 
 
@@ -180,6 +183,26 @@ TEXTS: dict[ErrorCode, _Text] = {
         Action.RETRY,
         retryable=True,
     ),
+    ErrorCode.COOKIES_LOCKED: _Text(
+        "Close the browser to use its cookies",
+        "The browser chosen in Settings is open, so its cookies can't be read. Close it "
+        "completely (also from the system tray) and try again, or use Firefox or a "
+        "cookies.txt file instead.",
+        Action.USE_COOKIES,
+    ),
+    ErrorCode.COOKIES_ENCRYPTED: _Text(
+        "This browser's cookies are locked",
+        "Chrome, Edge and Brave now protect their cookies so other apps can't read them. "
+        "Sign in to YouTube in Firefox and use that, or export a cookies.txt file with a "
+        "browser extension and choose it in Settings.",
+        Action.USE_COOKIES,
+    ),
+    ErrorCode.COOKIES_UNREADABLE: _Text(
+        "Couldn't read the cookies",
+        "The browser or file chosen in Settings couldn't be read. Check that the browser is "
+        "installed and has opened YouTube, or choose the cookies.txt file again.",
+        Action.USE_COOKIES,
+    ),
     ErrorCode.UNKNOWN: _Text(
         "Something went wrong",
         "The download failed for a reason the app doesn't recognise. Updating the YouTube "
@@ -192,7 +215,15 @@ TEXTS: dict[ErrorCode, _Text] = {
 _RULES: list[tuple[ErrorCode, re.Pattern[str]]] = [
     (code, re.compile(pattern, re.IGNORECASE))
     for code, pattern in [
-        # Disk and permissions first: they can appear inside any other message.
+        # Cookie loading first: these come from reading the browser before any
+        # request, and the locked-database case is a permission error underneath.
+        (ErrorCode.COOKIES_LOCKED, r"could not copy \w+ cookie database"),
+        (ErrorCode.COOKIES_ENCRYPTED, r"failed to decrypt with dpapi|cannot decrypt v1\d cookies|"
+                                      r"app.bound encryption"),
+        (ErrorCode.COOKIES_UNREADABLE, r"could not find \w+ cookies database|"
+                                       r"the cookies file .* (?:doesn.t exist|couldn.t be read)|"
+                                       r"failed to load cookies|(?:unknown|unsupported) browser"),
+        # Disk and permissions next: they can appear inside any other message.
         (ErrorCode.DISK_FULL, r"no space left|not enough space on the disk|disk quota|"
                               r"errno 28\b|winerror 112\b"),
         (ErrorCode.PERMISSION_DENIED, r"permission denied|access is denied|winerror 5\]|"

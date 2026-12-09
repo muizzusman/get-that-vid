@@ -173,5 +173,35 @@
   "code": "UNKNOWN",
   "source": "yt-dlp",
   "message": "ERROR: [youtube] dQw4w9WgXcQ: Failed to extract any player response; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template. Confirm you are on the latest version using  yt-dlp -U"
+ },
+ {
+  "code": "COOKIES_LOCKED",
+  "source": "live",
+  "message": "ERROR: ERROR: Could not copy Chrome cookie database. See  https://github.com/yt-dlp/yt-dlp/issues/7271  for more info"
+ },
+ {
+  "code": "COOKIES_ENCRYPTED",
+  "source": "live",
+  "message": "ERROR: ERROR: Failed to decrypt with DPAPI. See  https://github.com/yt-dlp/yt-dlp/issues/10927  for more info"
+ },
+ {
+  "code": "COOKIES_ENCRYPTED",
+  "source": "yt-dlp",
+  "message": "cannot decrypt v10 cookies: no key found"
+ },
+ {
+  "code": "COOKIES_UNREADABLE",
+  "source": "live",
+  "message": "ERROR: could not find firefox cookies database in 'C:\\\\Users\\\\user\\\\AppData\\\\Roaming\\\\Mozilla\\\\Firefox\\\\Profiles'"
+ },
+ {
+  "code": "COOKIES_UNREADABLE",
+  "source": "live",
+  "message": "ERROR: could not find brave cookies database in \"C:\\Users\\user\\AppData\\Local\\BraveSoftware\\Brave-Browser\\User Data\""
+ },
+ {
+  "code": "COOKIES_UNREADABLE",
+  "source": "app",
+  "message": "The cookies file C:\\Users\\user\\Desktop\\cookies.txt couldn't be read: invalid length 3"
  }
 ]

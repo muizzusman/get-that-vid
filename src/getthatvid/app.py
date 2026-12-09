@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import sys
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -45,6 +46,7 @@ def run_gui(initial_url: str | None = None) -> int:
 
     from getthatvid.config import load_settings, save_settings
     from getthatvid.core.binaries import find_binaries
+    from getthatvid.core.cookies import cookie_options
     from getthatvid.core.urls import YouTubeUrl
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
@@ -82,13 +84,21 @@ def run_gui(initial_url: str | None = None) -> int:
     binaries = find_binaries(
         Path(settings.binaries_dir) if settings.binaries_dir else None, probe_versions=False
     )
+
+    def ytdlp_options() -> dict[str, Any]:
+        """Programs plus the cookie source, read fresh for every download and lookup."""
+        return {
+            **binaries.ytdlp_options(),
+            **cookie_options(settings.cookies_source, settings.cookies_file),
+        }
+
     store = Store(paths.db_file)
     bridge = QueueBridge()  # scheduler events arrive on its threads
     scheduler = Scheduler(
         store,
         paths.runtime_dir,
         settings=lambda: settings,
-        ytdlp_options=binaries.ytdlp_options,
+        ytdlp_options=ytdlp_options,
         listener=bridge.post,
     )
     model = QueueModel(store)
@@ -122,11 +132,11 @@ def run_gui(initial_url: str | None = None) -> int:
     bridge.event.connect(history.on_event)
     MainController(
         window,
-        VideoFetcher(default_probe(binaries.ytdlp_options()), window),
+        VideoFetcher(default_probe(ytdlp_options), window),
         enqueue=lambda spec: scheduler.add([spec]),
-        lister=PlaylistFetcher(default_lister(binaries.ytdlp_options()), window),
+        lister=PlaylistFetcher(default_lister(ytdlp_options), window),
         filename_template=lambda: settings.filename_template,
-        link_probe=default_probe(binaries.ytdlp_options()),  # several dropped links
+        link_probe=default_probe(ytdlp_options),  # several dropped links
     )
 
     # Tray, notifications and the clipboard (M3.8)

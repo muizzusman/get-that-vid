@@ -56,6 +56,7 @@ def server(media):
     Media.files = {f"/{k}": v for k, v in media.items()}
     Media.delay = 0.0
     Media.ranges = []
+    Media.cookies = []
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Media)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_port}"
