@@ -16,6 +16,7 @@ The queue view comes in M3.5.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import QObject
 
@@ -44,6 +45,7 @@ class MainController(QObject):
         lister: PlaylistFetcher | None = None,
         filename_template: Callable[[], str] = lambda: DEFAULT_TEMPLATE,
         link_probe: LinkProbe | None = None,
+        download_dir: Callable[[], Path] | None = None,
     ) -> None:
         super().__init__(window)
         self.window = window
@@ -54,7 +56,7 @@ class MainController(QObject):
         self.picker: PlaylistPicker | None = None
         self.info: VideoInfo | None = None
         self.options: VideoOptions | None = None
-        self.panel = OptionsPanel(lambda: window.mode, self)
+        self.panel = OptionsPanel(lambda: window.mode, self, download_dir=download_dir)
         window.set_options_widgets(self.panel.simple, self.panel.advanced, self.panel.footer)
         window.mode_group.idClicked.connect(self.panel.mode_changed)
         window.url_submitted.connect(self.open)

@@ -17,7 +17,9 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt, QTimer, Signal
@@ -33,6 +35,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QScrollArea,
@@ -52,6 +55,7 @@ from getthatvid.core.choices import (
     preset_spec,
     storyboard_frame,
 )
+from getthatvid.core.diskspace import SpaceCheck, check_space
 from getthatvid.core.filenames import validate_template
 from getthatvid.core.jobspec import (
     AudioOutput,
@@ -66,6 +70,8 @@ from getthatvid.core.models import LiveStatus, VideoInfo
 from getthatvid.core.options import SubtitleKind, VideoCodec, VideoOptions
 from getthatvid.core.times import TimeError, format_time, parse_clip, parse_time
 from getthatvid.ui.preview_card import ThumbnailLoader
+
+log = logging.getLogger(__name__)
 
 REFRESH_MS = 60  # debounce for the plan line (format choice takes ~40 ms)
 SEEK_W = 192  # clip seek preview size (16:9)
@@ -783,6 +789,11 @@ class OptionsFooter(QWidget):
         self.problems = QLabel()
         self.problems.setProperty("role", "error")
         self.problems.setWordWrap(True)
+        # Not enough free space (M4.5): a warning, since the size is an estimate.
+        self.space_warning = QLabel()
+        self.space_warning.setObjectName("spaceWarning")
+        self.space_warning.setProperty("role", "warning")
+        self.space_warning.setWordWrap(True)
         row = QHBoxLayout()
         row.addWidget(self.summary, 1)
         self.download_button = QPushButton("Download")
@@ -792,11 +803,19 @@ class OptionsFooter(QWidget):
         self.download_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         row.addWidget(self.download_button, 0, Qt.AlignmentFlag.AlignBottom)
         lay.addWidget(self.problems)
+        lay.addWidget(self.space_warning)
         lay.addLayout(row)
         self.show_plan(None)
 
-    def show_plan(self, current: Plan | None, input_errors: list[str] | None = None) -> None:
+    def show_plan(
+        self,
+        current: Plan | None,
+        input_errors: list[str] | None = None,
+        space_warning: str | None = None,
+    ) -> None:
         errors = list(input_errors or [])
+        self.space_warning.setText(space_warning or "")
+        self.space_warning.setVisible(bool(space_warning))
         if current is None:
             self.setVisible(False)
             return
@@ -818,9 +837,15 @@ class OptionsPanel(QObject):
         mode: Callable[[], int],
         parent: QObject | None = None,
         loader: ThumbnailLoader | None = None,
+        *,
+        download_dir: Callable[[], Path] | None = None,
+        confirm_space: Callable[[str], bool] | None = None,
     ) -> None:
         super().__init__(parent)
         self._mode = mode  # main_window.SIMPLE (0) or ADVANCED (1)
+        self.download_dir = download_dir  # None: no space check
+        self.confirm_space = confirm_space or self._ask_download_anyway
+        self.space: SpaceCheck | None = None
         self.simple = SimplePage()
         self.advanced = AdvancedPage(loader)
         self.footer = OptionsFooter()
@@ -892,13 +917,38 @@ class OptionsPanel(QObject):
             return
         errors = self.advanced.input_errors if self._mode() == 1 else []
         self.current_plan = plan(spec, self.info, self.options)
-        self.footer.show_plan(self.current_plan, errors)
+        self.space = self._check_space(self.current_plan)
+        warning = self.space.message if self.space is not None and not self.space.ok else None
+        self.footer.show_plan(self.current_plan, errors, warning)
+
+    def _check_space(self, current: Plan) -> SpaceCheck | None:
+        if self.download_dir is None:
+            return None
+        try:
+            return check_space(self.download_dir(), current.size_bytes)
+        except Exception:  # a space check must never break the panel
+            log.debug("Free space check failed", exc_info=True)
+            return None
+
+    def _ask_download_anyway(self, message: str) -> bool:
+        answer = QMessageBox.question(
+            self.footer,
+            "Not enough disk space?",
+            f"{message}\n\nThe size is YouTube's estimate. Download anyway?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _download(self) -> None:
         self.refresh()
         spec = self.spec()
         if spec is None or not self.footer.download_button.isEnabled():
             return
+        if self.space is not None and not self.space.ok:
+            if not self.confirm_space(self.space.message):
+                return
+            spec = spec.with_changes(skip_space_check=True)
         self.download_requested.emit(spec)
 
 

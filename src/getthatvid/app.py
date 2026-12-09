@@ -137,6 +137,7 @@ def run_gui(initial_url: str | None = None) -> int:
         lister=PlaylistFetcher(default_lister(ytdlp_options), window),
         filename_template=lambda: settings.filename_template,
         link_probe=default_probe(ytdlp_options),  # several dropped links
+        download_dir=settings.download_dir,  # free space check (M4.5)
     )
 
     # Tray, notifications and the clipboard (M3.8)

@@ -264,6 +264,7 @@ def test_real_worker_on_short_youtube_video(tmp_path):
     phases = [e["phase"] for e in events if e["event"] == "progress"]
     order = [p for i, p in enumerate(phases) if i == 0 or phases[i - 1] != p]
     assert order == [
-        "probing", "downloading_video", "downloading_audio", "merging", "converting", "done",
+        "probing", "downloading_video", "downloading_audio", "merging", "converting",
+        "embedding", "done",
     ]  # fmt: skip
     assert Path(events[-1]["files"][0]).name == "Me at the zoo [jNQXAC9IVRw].mp4"

@@ -167,7 +167,8 @@ TEXTS: dict[ErrorCode, _Text] = {
     ),
     ErrorCode.DISK_FULL: _Text(
         "Not enough disk space",
-        "The download folder's drive is full. Free some space or pick another folder, then resume.",
+        "The download folder's drive doesn't have room for it. Free some space or pick "
+        "another folder, then try again.",
         Action.FREE_SPACE,
     ),
     ErrorCode.PERMISSION_DENIED: _Text(

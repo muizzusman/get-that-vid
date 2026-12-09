@@ -83,6 +83,7 @@ QFrame#card {
 }
 QLabel[muted="true"] { color: @text_muted; }
 QLabel[role="error"] { color: @danger; }
+QLabel[role="warning"] { color: @warning; }
 QLabel#appTitle { font-size: 13pt; font-weight: 600; }
 QLabel#emptyTitle { font-size: 12pt; font-weight: 600; }
 QLabel#videoTitle { font-size: 12pt; font-weight: 600; }

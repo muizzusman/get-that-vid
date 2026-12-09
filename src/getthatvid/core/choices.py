@@ -105,6 +105,7 @@ class Plan:
     size: str  # "about 85 MB", or "" when YouTube doesn't say
     details: tuple[str, ...]  # clip, subtitles, extras
     problems: tuple[str, ...]  # things that stop the download (JobSpec.problems)
+    size_bytes: float | None = None  # the estimate behind *size* (M4.5's space check)
 
     @property
     def ok(self) -> bool:
@@ -221,6 +222,7 @@ def plan(spec: JobSpec, info: VideoInfo, options: VideoOptions) -> Plan:
         size=f"about {format_size(size)}" if size else "",
         details=tuple(details),
         problems=tuple(spec.problems(options)),
+        size_bytes=size,
     )
 
 
