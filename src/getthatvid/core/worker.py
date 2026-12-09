@@ -314,6 +314,13 @@ def run_job(job: WorkerJob, events: EventWriter) -> int:
     events.emit("start", protocol=PROTOCOL_VERSION, pid=os.getpid(), video_id=job.spec.video_id)
     try:
         with youtube_dl(build_ytdlp_options(job, events)) as ydl:
+            if not job.spec.skip_space_check:
+                from getthatvid.core.diskspace import make_space_pp
+
+                clip = job.spec.clip
+                space = make_space_pp(job.output.stem_path.parent, job.output.relative[-1],
+                                      (clip.start, clip.end) if clip else None)  # fmt: skip
+                ydl.add_post_processor(space, when="before_dl")
             for pp, when in postprocessors(job.spec, ydl):
                 pp._progress_hooks = []  # add_post_processor registers ydl's hooks again
                 ydl.add_post_processor(pp, when=when)
@@ -364,13 +371,9 @@ class LiveTicker:
         self.started = clock()
 
     def _bytes(self) -> int | None:
-        stem = self.output.relative[-1]
-        sizes = []
-        for p in self.output.stem_path.parent.glob("*"):
-            if p.name.startswith(stem) and (p.suffix in (".part", ".ts") or ".part-" in p.name):
-                with contextlib.suppress(OSError):
-                    sizes.append(p.stat().st_size)
-        return sum(sizes) if sizes else None
+        from getthatvid.core.diskspace import partial_bytes
+
+        return partial_bytes(self.output.stem_path.parent, self.output.relative[-1])
 
     def tick(self) -> bool:
         """Report once; False when a later phase has taken over."""

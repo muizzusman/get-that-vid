@@ -100,6 +100,8 @@ class JobSpec:
     # for an upcoming stream or premiere to start instead of failing.
     live_from_start: bool = False
     wait_for_start: bool = True
+    # The user chose "Download anyway" when told the drive looked too full (M4.5).
+    skip_space_check: bool = False
     # Extras (M4.1)
     embed_thumbnail: bool = True
     embed_metadata: bool = True

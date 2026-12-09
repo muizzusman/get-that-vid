@@ -430,6 +430,13 @@ get-that-vid/
     - Checked on an upcoming Reuters stream: the lookup showed it as upcoming, and the worker sat in the waiting phase.
     - Not covered: a recording interrupted by quitting the app starts a fresh recording when resumed. "Was live" videos are ordinary downloads; they keep their existing badge.
 - **M4.5 Free disk space check** · S · estimate size from `filesize` or `filesize_approx` (with a 1.1× margin for merging). Warn before starting if the destination doesn't have enough free space.
+  - **Result (2026-12-09):**
+    - `core/diskspace.py`: the needed space is the estimated size × 1.1, minus any `.part` files a resumed download already has. It is compared with the free space on the download folder's drive (the nearest existing parent when the folder doesn't exist yet). When the size or the free space isn't known, the check says nothing rather than block on a guess.
+    - **Options panel:** when the plan's size estimate won't fit, a warning appears above Download, e.g. "Not enough free space on D:: this needs about 3.0 GB and 1.0 GB is free." It is a warning, not a block, because the size is YouTube's estimate. Download then asks "Download anyway?". Yes queues the job with `skip_space_check`.
+    - **Worker:** a yt-dlp postprocessor checks again after the formats are chosen and before anything downloads. This covers playlist videos (sizes aren't known when they're queued) and jobs that waited in the queue while the drive filled. A job that won't fit fails at once with "Not enough disk space" (`DISK_FULL`, now worded for both cases) instead of filling the drive. Clips count only their share of the size. Live streams are skipped because they have no size.
+    - `tests/test_diskspace.py` has 13 tests: the margin, resumed parts, clips, unknown sizes, the postprocessor, a real worker failing early with nothing downloaded, Download anyway going through, and the panel's warning and question.
+    - Checked on this PC: "Me at the zoo" needs about 800 KB against 27.3 GB free on C:, so there is no warning. The real YouTube worker test passes with the check in place. That test still expected the phases from before M4.1 (no "embedding") and is fixed here; it only runs with `--network`.
+    - Not covered: downloads running in parallel are each checked on their own, so two that each fit alone can still run out together. The one that runs out then fails with the same "Not enough disk space" error and can be retried once there is room.
 
 ### M5 — Reliability and quality
 **Goal:** problems are seen, reported and reproducible. **Exit:** test suite green in CI; a crash in a test build shows up in Sentry with no personal data.
@@ -504,7 +511,7 @@ get-that-vid/
 | M4.2 | Subtitles end to end | S | ☑ 2026-12-08 |
 | M4.3 | Browser cookies | M | ☑ 2026-12-08 |
 | M4.4 | Live and premieres | S | ☑ 2026-12-09 |
-| M4.5 | Disk space check | S | ☐ |
+| M4.5 | Disk space check | S | ☑ 2026-12-09 |
 | M5.1 | Logging | S | ☐ |
 | M5.2 | Crash reporting | M | ☐ |
 | M5.3 | Test suites | M | ☐ |
