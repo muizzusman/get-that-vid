@@ -97,7 +97,15 @@ def make_media(d: Path) -> dict[str, bytes]:
     if webp.returncode != 0:
         subprocess.run([*frame, "-f", "mjpeg", str(thumb)], check=True)
     names = ("v.mp4", "a.m4a", "big.m4a", "thumb.webp")
-    return {name: (d / name).read_bytes() for name in names}
+    files = {name: (d / name).read_bytes() for name in names}
+    # Two WebVTT tracks with one cue in each second of the 2 s video.
+    for lang, words in (("en", ("one", "two")), ("fr", ("un", "deux"))):
+        files[f"{lang}.vtt"] = (
+            f"WEBVTT\nKind: captions\nLanguage: {lang}\n\n"
+            f"00:00:00.200 --> 00:00:00.800\n{words[0]}\n\n"
+            f"00:00:01.200 --> 00:00:01.800\n{words[1]}\n"
+        ).encode()
+    return files
 
 
 def make_info(
@@ -110,7 +118,11 @@ def make_info(
     title: str = "Local test",
     thumbnail: bool = False,
     chapters: list[dict] | None = None,
+    subtitles: dict[str, str] | None = None,
+    captions: dict[str, str] | None = None,
 ) -> dict:
+    """*subtitles* and *captions* map a language code to a served file name,
+    e.g. ``{"en": "en.vtt"}``, for creator subtitles and automatic captions."""
     formats = [
         {"format_id": "140", "url": f"{base}/{audio}", "ext": "m4a", "protocol": "http",
          "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128,
@@ -132,4 +144,14 @@ def make_info(
         info["thumbnails"] = [{"id": "0", "url": f"{base}/thumb.webp", "preference": 1}]
     if chapters is not None:
         info["chapters"] = chapters
+
+    def tracks(langs: dict[str, str]) -> dict:
+        return {lang: [{"ext": "json3", "url": f"{base}/{name}.json3"},
+                       {"ext": "vtt", "url": f"{base}/{name}"}]
+                for lang, name in langs.items()}  # fmt: skip
+
+    if subtitles:
+        info["subtitles"] = tracks(subtitles)
+    if captions:
+        info["automatic_captions"] = tracks(captions)
     return info

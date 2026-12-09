@@ -92,7 +92,8 @@ class JobSpec:
     # Subtitles: SubtitleTrack.key values, e.g. ("manual:en", "auto:en-orig")
     subtitles: tuple[str, ...] = ()
     embed_subtitles: bool = True
-    subtitle_format: SubtitleFormat = SubtitleFormat.SRT  # when not embedded (M4.2)
+    # Separate files use this format; audio-only jobs always get separate files (M4.2).
+    subtitle_format: SubtitleFormat = SubtitleFormat.SRT
     # Clip
     clip: ClipRange | None = None
     # Extras (M4.1)
@@ -182,8 +183,6 @@ class JobSpec:
             found.append("This video has no audio streams")
         if self.container is Container.WEBM and self.codec in (CodecChoice.H264, CodecChoice.HEVC):
             found.append(f"{self.codec.value.upper()} can't go in a WebM file; pick MP4 or MKV")
-        if self.subtitles and self.embed_subtitles and self.mode is DownloadMode.AUDIO_ONLY:
-            found.append("Subtitles can't be embedded in an audio-only file")
         return found
 
     # --- serialisation -------------------------------------------------------

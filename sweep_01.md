@@ -393,6 +393,14 @@ get-that-vid/
     - Checked on "Me at the zoo": the MP4 and MP3 each got a JPG cover, title, channel and date, and the video's three chapters.
     - Known gap: if a file called `Title [id].jpg` is already in the folder, yt-dlp uses it as the cover and then deletes it. This is rare, and left as is.
 - **M4.2 Subtitles end to end** · S · embed for MP4 (mov_text) and MKV, save as separate SRT/VTT, and automatically switch off embedding for audio-only jobs.
+  - **Result (2026-12-08):** `core/subtitles.py` adds one `SubtitlesPP`. It runs after the conversion step and before tags and cover. It doesn't use yt-dlp's subtitle options, because:
+    - yt-dlp fails the whole job when a subtitle can't be downloaded, and YouTube often answers caption requests with HTTP 429. Here each track is tried 3 times (with 2 s and 5 s pauses). A track that still fails, or one the video doesn't have, is a warning in the job log, and the video is kept.
+    - yt-dlp cuts clips but leaves subtitles full length. `clip_vtt` keeps the cues inside the clip, cuts them to it and shifts them to start at 0. (ffmpeg's input seek on a subtitle file only moves the first cue to 0, which is wrong.)
+    - Language tags: codes like `en-orig` and `pt-BR` become ISO 639-2 (`eng`, `por`), and each track is named from its label, e.g. "English (auto-generated)".
+    - Tracks are always fetched as WebVTT, then embedded as mov_text (MP4), SubRip (MKV) or WebVTT (WebM), or saved as `Title [id].<lang>.srt|vtt`. An auto-generated or translated track in the same language as a creator track gets `-auto` in its file name (`en-auto`).
+    - Audio-only jobs save separate files even with embed on, so the old "can't embed in an audio-only file" problem is gone. If embedding fails, the subtitles are saved as files instead.
+    - `tests/test_subtitles.py`: 22 tests. Rules, plus end to end on the local server: each container, SRT and VTT files, audio-only, a clip, and a missing or unknown track.
+    - Checked on "Me at the zoo": English and German embedded in the MP4 (`eng` and `deu`, named English and German), and a 5–12 s clip saved a .srt starting at 0:00.3 with the right lines.
 - **M4.3 Browser cookies** · M · *Fixes F16*
   - Do: sources are none, Firefox, Chrome, Edge, Brave, or a `cookies.txt` file. Detect when Chromium's cookie database is locked or protected by app-bound encryption, and give guidance (close the browser, use Firefox, or export cookies.txt). Cookies are never stored by the app.
 - **M4.4 Live streams and premieres** · S · detect `is_live` and `was_live`. Options: "record from now" or "from the start" (`live_from_start`), or "wait for the premiere". Progress shows elapsed time instead of a percentage.
@@ -468,7 +476,7 @@ get-that-vid/
 | M3.8 | Clipboard, drag-drop, tray, notifications | M | ☑ 2026-12-07 |
 | M3.9 | Log viewer and diagnostics | S | ☑ 2026-12-07 |
 | M4.1 | Thumbnail, metadata, chapters | S | ☑ 2026-12-08 |
-| M4.2 | Subtitles end to end | S | ☐ |
+| M4.2 | Subtitles end to end | S | ☑ 2026-12-08 |
 | M4.3 | Browser cookies | M | ☐ |
 | M4.4 | Live and premieres | S | ☐ |
 | M4.5 | Disk space check | S | ☐ |
