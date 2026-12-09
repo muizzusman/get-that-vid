@@ -325,6 +325,7 @@ class AdvancedPage(_VideoPage):
         self._build_audio(options)
         self._build_subtitles(options)
         self._build_clip(info)
+        self._build_live(info)
         self._build_extras(info)
         self._build_name()
         self._lay.addStretch(1)
@@ -525,6 +526,31 @@ class AdvancedPage(_VideoPage):
         live = info.live_status in (LiveStatus.IS_LIVE, LiveStatus.IS_UPCOMING)
         self.clip_box.setVisible(bool(info.duration) and not live)
 
+    def _build_live(self, info: VideoInfo) -> None:
+        """Record from now or from the start, for live and upcoming streams (M4.4)."""
+        self.live_box, form = self._group("Live stream")
+        self.live_combo = QComboBox()
+        self.live_combo.setObjectName("liveFrom")
+        self.live_combo.addItem("From now", False)
+        self.live_combo.addItem("From the start", True)
+        self.live_combo.setToolTip(
+            "From the start also gets what was streamed before you pressed Download, "
+            "when YouTube still has it. Either way, recording goes on until you press "
+            "Stop in the queue or the stream ends."
+        )
+        self.live_combo.currentIndexChanged.connect(self._emit)
+        form.addRow("Record", self.live_combo)
+        upcoming = info.live_status is LiveStatus.IS_UPCOMING
+        if upcoming:
+            self.live_combo.setCurrentIndex(1)
+            note = _muted(
+                "It hasn't started yet. The download waits in the queue and starts "
+                "recording when the stream begins."
+            )
+            note.setWordWrap(True)
+            form.addRow(note)
+        self.live_box.setVisible(upcoming or info.live_status is LiveStatus.IS_LIVE)
+
     def _build_extras(self, info: VideoInfo) -> None:
         self.extras_box = QWidget()
         lay = QVBoxLayout(self.extras_box)
@@ -706,6 +732,7 @@ class AdvancedPage(_VideoPage):
             embed_metadata=self.meta_check.isChecked(),
             embed_chapters=self.chapters_check.isChecked(),
             filename=self._filename(),
+            live_from_start=bool(self.live_combo.currentData()) and self.live_box.isVisibleTo(self),
         )
         self._update_visibility()  # show clip/name errors
         return spec
@@ -729,6 +756,7 @@ class AdvancedPage(_VideoPage):
         _select(self.abr_combo, spec.max_abr)
         if spec.audio_track is not None:
             _select(self.track_combo, spec.audio_track)
+        _select(self.live_combo, spec.live_from_start)
         self._loading = False
         self._update_visibility()
         self.changed.emit()

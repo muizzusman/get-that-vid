@@ -32,7 +32,13 @@ from PySide6.QtCore import (
 
 from getthatvid.core.errors import ErrorInfo
 from getthatvid.core.jobspec import AudioOutput, DownloadMode, JobSpec
-from getthatvid.core.times import format_eta, format_size, format_speed, format_time
+from getthatvid.core.times import (
+    format_duration,
+    format_eta,
+    format_size,
+    format_speed,
+    format_time,
+)
 from getthatvid.services.store import FINISHED, JobRecord, JobState, Store
 
 COL_TITLE, COL_STATUS, COL_ACTIONS = 0, 1, 2
@@ -42,6 +48,8 @@ MIME = "application/x-getthatvid-job-ids"
 
 PHASE_LABEL = {
     "probing": "Starting",
+    "waiting": "Waiting for the stream to start",
+    "recording": "Recording",
     "downloading_video": "Downloading video",
     "downloading_audio": "Downloading audio",
     "merging": "Merging",
@@ -53,6 +61,7 @@ PHASE_LABEL = {
 
 class Action(StrEnum):
     PAUSE = "pause"
+    STOP = "stop"  # end a live recording and keep it (M4.4)
     RESUME = "resume"
     CANCEL = "cancel"
     RETRY = "retry"
@@ -63,6 +72,7 @@ class Action(StrEnum):
 
 ACTION_LABEL = {
     Action.PAUSE: "Pause",
+    Action.STOP: "Stop",
     Action.RESUME: "Resume",
     Action.CANCEL: "Cancel",
     Action.RETRY: "Retry",
@@ -167,6 +177,19 @@ def job_fraction(row: QueueRow) -> float:
 
 def status_text(row: QueueRow) -> str:
     s = row.state
+    if s is JobState.RUNNING and row.phase == "recording":
+        # Live: no percentage; "eta" carries the time recorded so far.
+        parts = ["Recording"]
+        if row.eta is not None:
+            parts.append(format_duration(row.eta))
+        if row.bytes:
+            parts.append(format_size(row.bytes))
+        return " · ".join(parts)
+    if s is JobState.RUNNING and row.phase == "waiting":
+        # "eta" carries the seconds until the scheduled start, when YouTube says.
+        if row.eta is not None and row.eta > 0:
+            return f"Waiting for the stream to start · starts in {format_duration(row.eta)}"
+        return "Waiting for the stream to start"
     if s is JobState.RUNNING:
         parts = [PHASE_LABEL.get(row.phase or "", "Starting")]
         if row.progress is not None and row.phase not in (None, "probing"):
@@ -192,7 +215,9 @@ def status_text(row: QueueRow) -> str:
     return "Cancelled"
 
 
-def row_actions(state: JobState) -> tuple[Action, ...]:
+def row_actions(state: JobState, phase: str | None = None) -> tuple[Action, ...]:
+    if state is JobState.RUNNING and phase == "recording":
+        return (Action.STOP, Action.CANCEL)
     return _ROW_ACTIONS[state]
 
 
@@ -200,7 +225,7 @@ def actions_for(rows: Iterable[QueueRow]) -> set[Action]:
     """Actions that apply to at least one of *rows* (for the right-click menu)."""
     found: set[Action] = set()
     for row in rows:
-        found.update(row_actions(row.state))
+        found.update(row_actions(row.state, row.phase))
         if row.state is not JobState.DONE:
             found.add(Action.REMOVE)
     return found

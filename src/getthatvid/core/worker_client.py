@@ -191,6 +191,17 @@ class WorkerProcess:
         except OSError:
             pass
 
+    def stop(self) -> None:
+        """End a live recording and keep what was recorded (the worker then
+        finishes the file and reports ``done``). No effect on other downloads'
+        data: a non-live download treats it like a cancel."""
+        try:
+            if self.proc.stdin:
+                self.proc.stdin.write(b"stop\n")
+                self.proc.stdin.flush()
+        except OSError:
+            pass
+
     def kill(self) -> None:
         """Stop the worker and everything it started, now."""
         self._job.terminate()

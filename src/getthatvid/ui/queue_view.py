@@ -182,7 +182,7 @@ Buttons = tuple[int, Sequence[tuple[str, str]]]  # (row id, [(key, label), ...])
 
 def queue_buttons(index: QModelIndex | QPersistentModelIndex) -> Buttons:
     row = _row(index)
-    return row.id, [(a.value, ACTION_LABEL[a]) for a in row_actions(row.state)]
+    return row.id, [(a.value, ACTION_LABEL[a]) for a in row_actions(row.state, row.phase)]
 
 
 class ActionsDelegate(QStyledItemDelegate):
@@ -218,7 +218,8 @@ class ActionsDelegate(QStyledItemDelegate):
     def width_for(font_metrics: QFontMetrics, label_sets: Iterable[Sequence[str]] = ()) -> int:
         """Wide enough for the widest set of buttons (default: the queue's)."""
         sets = list(label_sets) or [
-            [ACTION_LABEL[a] for a in row_actions(state)] for state in JobState
+            *([ACTION_LABEL[a] for a in row_actions(state)] for state in JobState),
+            [ACTION_LABEL[a] for a in row_actions(JobState.RUNNING, "recording")],
         ]
         widest = 0
         for labels in sets:
@@ -433,6 +434,7 @@ class QueueView(QWidget):
 
 class SchedulerLike(Protocol):
     def pause(self, job_id: int) -> None: ...
+    def stop_recording(self, job_id: int) -> bool: ...
     def resume(self, job_id: int) -> None: ...
     def retry(self, job_id: int) -> None: ...
     def cancel(self, job_id: int, *, delete_files: bool = False) -> None: ...
@@ -532,7 +534,9 @@ class QueueController(QObject):
 
     def _one(self, action: Action, row: QueueRow) -> None:
         s = row.state
-        if action is Action.PAUSE and s in (JobState.QUEUED, JobState.RUNNING):
+        if action is Action.STOP and s is JobState.RUNNING:
+            self.scheduler.stop_recording(row.id)
+        elif action is Action.PAUSE and s in (JobState.QUEUED, JobState.RUNNING):
             self.scheduler.pause(row.id)
         elif action is Action.RESUME and s is JobState.PAUSED:
             self.scheduler.resume(row.id)
@@ -631,6 +635,8 @@ class QueueController(QObject):
             act.triggered.connect(slot)
             return act
 
+        if Action.STOP in possible:
+            add("Stop recording (keep it)", True, partial(self.run, Action.STOP, ids))
         for action in (Action.PAUSE, Action.RESUME, Action.RETRY, Action.CANCEL):
             # partial, not a default-arg lambda: triggered(bool) would fill the default
             add(ACTION_LABEL[action], action in possible, partial(self.run, action, ids))

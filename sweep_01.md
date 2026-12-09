@@ -417,6 +417,18 @@ get-that-vid/
     - Checked on this PC: Chrome (open) showed the "close the browser" message, Edge showed the "locked cookies" message, and Firefox and Brave (not installed) showed "couldn't read the cookies".
     - Not done here: the Use cookies action on failed jobs and fetch errors isn't a button yet. The error text gives the advice.
 - **M4.4 Live streams and premieres** · S · detect `is_live` and `was_live`. Options: "record from now" or "from the start" (`live_from_start`), or "wait for the premiere". Progress shows elapsed time instead of a percentage.
+  - **Result (2026-12-09):**
+    - **Upcoming streams and premieres can be queued.** YouTube returns "This live event will begin in …" with no formats. On that error only, the link lookup asks again with yt-dlp's `ignore_no_formats_error`; that switch also hides real errors, so it is never on by default. The preview shows the Upcoming badge. Every preset is offered, the plan line says "Not started: waits for it (in 25 min), then records it", and the missing formats don't block Download.
+    - **Waiting** happens in the worker (`extract_waiting`). It re-checks at the scheduled start time, at least every 15 s and at most every 5 min (every minute when YouTube gives no time), and only for the "not started" error. The queue shows "Waiting for the stream to start · starts in 24:10". The repeated "will begin in …" lines go into the job log as info, not errors. A waiting job holds one of the parallel download slots.
+    - **Record from now or from the start:** Advanced has a Live stream section with a Record choice (`live_from_start`). Upcoming streams default to from the start, so the minute between checks isn't lost. Clips stay hidden for live streams.
+    - **Recording:** the queue shows "Recording · 3:25 · 48.0 MB" (time recorded and file size) instead of a percentage. YouTube live goes through yt-dlp's ffmpeg downloader, which reports no progress, so a `LiveTicker` thread reports elapsed time and the growing `.part` size once a second.
+    - **Stop (keep it):** recording rows have Stop and Cancel buttons, and the right-click menu has "Stop recording (keep it)". The worker gets `stop` on stdin: it interrupts yt-dlp the way Ctrl+C does and sends ffmpeg its quit key, because on Windows Ctrl+C can't reach a thread blocked on ffmpeg. The job then merges, adds extras and finishes as Done. Pause on a recording does the same, since a live stream can't resume where it stopped.
+    - `tests/test_live.py` has 24 tests: wait timing, waiting with a fake clock and fake yt-dlp, no waiting on other errors or when waiting is off, live progress, the ticker, stop, the probe fallback, presets and problems, the plan line and the queue text. There are also 3 scheduler tests, 1 queue UI test and 3 options UI tests.
+    - Checked live on a 24/7 CBS News stream:
+      - From now: Stop after 15 s gave a 25 s MP4 (H.264 + AAC) that ffmpeg decodes with no errors.
+      - From the start: it merged and finished as Done.
+    - Checked on an upcoming Reuters stream: the lookup showed it as upcoming, and the worker sat in the waiting phase.
+    - Not covered: a recording interrupted by quitting the app starts a fresh recording when resumed. "Was live" videos are ordinary downloads; they keep their existing badge.
 - **M4.5 Free disk space check** · S · estimate size from `filesize` or `filesize_approx` (with a 1.1× margin for merging). Warn before starting if the destination doesn't have enough free space.
 
 ### M5 — Reliability and quality
@@ -491,7 +503,7 @@ get-that-vid/
 | M4.1 | Thumbnail, metadata, chapters | S | ☑ 2026-12-08 |
 | M4.2 | Subtitles end to end | S | ☑ 2026-12-08 |
 | M4.3 | Browser cookies | M | ☑ 2026-12-08 |
-| M4.4 | Live and premieres | S | ☐ |
+| M4.4 | Live and premieres | S | ☑ 2026-12-09 |
 | M4.5 | Disk space check | S | ☐ |
 | M5.1 | Logging | S | ☐ |
 | M5.2 | Crash reporting | M | ☐ |

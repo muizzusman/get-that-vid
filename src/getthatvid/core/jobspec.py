@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from enum import StrEnum
 from typing import Any
 
-from getthatvid.core.models import PlaylistEntry, VideoInfo
+from getthatvid.core.models import LiveStatus, PlaylistEntry, VideoInfo
 from getthatvid.core.options import SubtitleKind, VideoOptions
 from getthatvid.core.urls import VIDEO_ID_RE
 
@@ -96,6 +96,10 @@ class JobSpec:
     subtitle_format: SubtitleFormat = SubtitleFormat.SRT
     # Clip
     clip: ClipRange | None = None
+    # Live streams (M4.4): record from the start instead of from now, and wait
+    # for an upcoming stream or premiere to start instead of failing.
+    live_from_start: bool = False
+    wait_for_start: bool = True
     # Extras (M4.1)
     embed_thumbnail: bool = True
     embed_metadata: bool = True
@@ -137,6 +141,10 @@ class JobSpec:
 
     @classmethod
     def for_video(cls, info: VideoInfo, **choices: Any) -> JobSpec:
+        if info.live_status is LiveStatus.IS_UPCOMING:
+            # Waiting is checked once a minute or so, so record from the start
+            # to keep the first moments.
+            choices.setdefault("live_from_start", True)
         return cls(video_id=info.id, title=info.title, **choices)
 
     @classmethod
@@ -174,12 +182,18 @@ class JobSpec:
         missing_subs = [k for k in self.subtitles if options.subtitle(k) is None]
         if missing_subs:
             found.append(f"Subtitles not available: {', '.join(missing_subs)}")
-        if self.mode is not DownloadMode.AUDIO_ONLY:
+        if options.upcoming:
+            pass  # no formats until it starts
+        elif self.mode is not DownloadMode.AUDIO_ONLY:
             if not options.video_formats:
                 found.append("This video has no video streams")
             if self.aspect is not None and self.aspect not in options.aspect_ratios:
                 found.append(f"Aspect ratio {self.aspect} isn't available")
-        if self.mode is not DownloadMode.VIDEO_ONLY and not options.audio_formats:
+        if (
+            not options.upcoming
+            and self.mode is not DownloadMode.VIDEO_ONLY
+            and not options.audio_formats
+        ):
             found.append("This video has no audio streams")
         if self.container is Container.WEBM and self.codec in (CodecChoice.H264, CodecChoice.HEVC):
             found.append(f"{self.codec.value.upper()} can't go in a WebM file; pick MP4 or MKV")

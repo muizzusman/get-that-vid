@@ -310,3 +310,24 @@ def test_attach_queue_puts_it_in_the_window(qtbot, env):
         window.remove_requested.emit()
     assert ids(env) == [b]
     ctl.wait()
+
+
+def test_a_recording_row_offers_stop(qtbot, env):
+    """M4.4: a live recording shows Stop (keep it) next to Cancel."""
+    from getthatvid.ui.queue_view import queue_buttons
+
+    env.view.show()
+    (a,) = add(env, 1)
+    w = env.fakes.worker(a)
+    wait_state(qtbot, env, a, R)
+    w.send("progress", phase="recording", pct=None, bytes=2048, total=None, speed=None, eta=9.0)
+    qtbot.waitUntil(lambda: env.model.get(a).phase == "recording", timeout=5000)
+    assert env.model.get(a).eta == 9.0
+    assert [k for k, _ in queue_buttons(env.model.index(0, COL_ACTIONS))[1]] == ["stop", "cancel"]
+    menu = env.ctl.build_menu([a])
+    stop = next(act for act in menu.actions() if act.text() == "Stop recording (keep it)")
+    qtbot.waitUntil(lambda: env.scheduler._runs[a].phase == "recording", timeout=5000)
+    stop.trigger()
+    assert w.stopped and not w.killed
+    w.succeed()
+    wait_state(qtbot, env, a, D)
