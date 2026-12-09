@@ -450,3 +450,46 @@ def test_checkbox_tick_image_ships_with_the_package(tokens):
     names = {Path(p).name for p in paths}
     assert names == {f"check-{tokens}.svg", f"chevron-{tokens}.svg"}
     assert all(Path(p).is_file() for p in paths)
+
+
+# --- M4.4: live streams and premieres --------------------------------------------------------
+
+
+def _show_raw(ui, raw):
+    info = VideoInfo.from_info(raw, raw["_source_url"])
+    options = build_options(info)
+    ui.window.url_bar.setText(info.webpage_url)
+    ui.controller._fetched(1, info, options)
+    return info
+
+
+def test_live_stream_can_record_from_now_or_the_start(ui):
+    _show_raw(ui, {**_raw("hdr_4k60"), "live_status": "is_live", "is_live": True})
+    assert "records from now until you press Stop" in ui.plan_text()
+    ui.mode(ADVANCED)
+    assert not ui.adv.live_box.isHidden() and ui.adv.clip_box.isHidden()
+    assert ui.adv.spec().live_from_start is False
+    ui.adv.live_combo.setCurrentIndex(1)
+    assert ui.adv.spec().live_from_start is True
+    assert "records from the start" in ui.plan_text()
+
+
+def test_upcoming_stream_can_be_queued_and_waits(ui):
+    raw = {"id": "abcdefghijk", "title": "Soon", "live_status": "is_upcoming", "formats": [],
+           "_source_url": "https://www.youtube.com/watch?v=abcdefghijk"}  # fmt: skip
+    _show_raw(ui, raw)
+    assert "Not started: waits for it" in ui.plan_text()
+    assert ui.footer.download_button.isEnabled()
+    assert len(ui.simple.buttons) == 6
+    ui.mode(ADVANCED)
+    assert ui.adv.live_combo.currentData() is True
+    ui.footer.download_button.click()
+    (queued,) = ui.queued
+    assert queued.live_from_start and queued.wait_for_start
+
+
+def test_ordinary_videos_have_no_live_choice(ui):
+    ui.show()
+    ui.mode(ADVANCED)
+    assert ui.adv.live_box.isHidden()
+    assert ui.adv.spec().live_from_start is False

@@ -89,6 +89,29 @@ def _as_url(url: YouTubeUrl | str) -> YouTubeUrl:
 # --------------------------------------------------------------------------- #
 
 
+def _not_started(exc: BaseException) -> bool:
+    from getthatvid.core.errors import ErrorCode, classify
+
+    return classify(exc).code is ErrorCode.LIVE_NOT_STARTED
+
+
+def _upcoming_info(
+    url: str, base_opts: dict[str, Any] | None, original: BaseException
+) -> dict[str, Any]:
+    """The details of a stream or premiere that hasn't started (title, start time,
+    no formats yet). YouTube's "not started" answer is only turned off here, once
+    we know that's the reason: the same switch would hide real errors."""
+    opts = build_opts(base_opts, noplaylist=True, ignore_no_formats_error=True)
+    try:
+        with youtube_dl(opts) as ydl:
+            info = ydl.extract_info(url, download=False, process=False)
+    except (DownloadError, ExtractorError, CookieFileError):
+        raise ProbeError(clean_message(original)) from original
+    if not isinstance(info, dict) or info.get("live_status") != "is_upcoming":
+        raise ProbeError(clean_message(original)) from original
+    return info
+
+
 def probe_video(url: YouTubeUrl | str, base_opts: dict[str, Any] | None = None) -> VideoInfo:
     """Full metadata (including formats) for one video."""
     parsed = _as_url(url)
@@ -99,7 +122,11 @@ def probe_video(url: YouTubeUrl | str, base_opts: dict[str, Any] | None = None) 
     try:
         with youtube_dl(build_opts(base_opts, noplaylist=True)) as ydl:
             info = ydl.extract_info(source_url, download=False)
-    except (DownloadError, ExtractorError, CookieFileError) as exc:
+    except (DownloadError, ExtractorError) as exc:
+        if not _not_started(exc):
+            raise ProbeError(clean_message(exc)) from exc
+        info = _upcoming_info(source_url, base_opts, exc)
+    except CookieFileError as exc:
         raise ProbeError(clean_message(exc)) from exc
 
     if not isinstance(info, dict) or info.get("_type") == "playlist" or not info.get("id"):

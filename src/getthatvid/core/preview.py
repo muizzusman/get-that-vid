@@ -53,10 +53,12 @@ def _resolution_badge(options: VideoOptions | None) -> Badge | None:
 def badges(info: VideoInfo, options: VideoOptions | None = None) -> tuple[Badge, ...]:
     found: list[Badge] = []
     if info.live_status is LiveStatus.IS_LIVE:
-        found.append(Badge("LIVE", "Live now. Recording starts from the current moment.",
+        found.append(Badge("LIVE", "Live now. It records from now (or from the start, in "
+                           "Advanced) until you press Stop in the queue.",
                            Tone.LIVE))  # fmt: skip
     elif info.live_status is LiveStatus.IS_UPCOMING:
-        found.append(Badge("Upcoming", "A scheduled stream or premiere that hasn't started.",
+        found.append(Badge("Upcoming", "A scheduled stream or premiere that hasn't started. "
+                           "The download waits for it, then records it.",
                            Tone.WARNING))  # fmt: skip
     elif info.live_status in (LiveStatus.WAS_LIVE, LiveStatus.POST_LIVE):
         found.append(Badge("Was live", "A recording of a live stream."))

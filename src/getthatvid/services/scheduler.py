@@ -67,6 +67,7 @@ log = logging.getLogger(__name__)
 
 MAX_AUTO_RETRIES = 3
 STOP_TIMEOUT_S = 15  # how long shutdown waits for a killed worker to exit
+RECORDING = "recording"  # the worker's phase while a live stream downloads (M4.4)
 
 Q, R, P, D, F, C = (
     JobState.QUEUED, JobState.RUNNING, JobState.PAUSED,
@@ -98,6 +99,7 @@ class WorkerHandle(Protocol):
 
     def events(self) -> Iterator[dict[str, Any]]: ...
     def kill(self) -> None: ...
+    def stop(self) -> None: ...  # end a live recording, keeping it
     def wait(self, timeout: float | None = None) -> int: ...
     @property
     def stderr_tail(self) -> list[str]: ...
@@ -202,6 +204,7 @@ class _Run:
     channel: str | None = None  # from the "done" event
     error: ErrorInfo | None = None  # from the "error" event
     thread: threading.Thread | None = None
+    phase: str | None = None  # the newest progress phase
 
 
 Listener = Callable[[int, str, dict[str, Any]], None]
@@ -352,9 +355,25 @@ class Scheduler:
 
     # --- per-job actions --------------------------------------------------------------
 
+    def stop_recording(self, job_id: int) -> bool:
+        """End a live recording and keep it: the job then finishes as done.
+        False when the job isn't recording (nothing happens)."""
+        with self._cond:
+            run = self._runs.get(job_id)
+            if run is None or run.phase != RECORDING or run.stop is not None:
+                return False
+            run.worker.stop()
+            return True
+
     def pause(self, job_id: int) -> None:
         with self._cond:
             run = self._runs.get(job_id)
+            if run is not None and run.phase == RECORDING and run.stop is None:
+                # A live stream can't be resumed where it stopped (resuming would
+                # start a new recording over the old one), so pausing keeps what
+                # was recorded and finishes the job.
+                run.worker.stop()
+                return
             if run is not None:
                 if run.stop is None:
                     run.stop = Stop.PAUSE
@@ -584,6 +603,7 @@ class Scheduler:
             for event in run.worker.events():
                 kind = event.get("event")
                 if kind == "progress":
+                    run.phase = event.get("phase")
                     fields = {
                         "phase": event.get("phase"),
                         "progress": event.get("pct"),

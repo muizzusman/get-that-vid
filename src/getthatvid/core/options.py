@@ -261,6 +261,9 @@ class VideoOptions:
     audio_tracks: tuple[AudioTrack, ...]  # default first
     subtitles: tuple[SubtitleTrack, ...]  # manual, then auto, then translated
     original_language: str | None
+    # A stream or premiere that hasn't started: YouTube lists no formats yet,
+    # so every choice is allowed and checked once it starts (M4.4).
+    upcoming: bool = False
 
     @property
     def default_audio_track(self) -> AudioTrack | None:
@@ -502,6 +505,7 @@ def build_options(info: VideoInfo | dict[str, Any]) -> VideoOptions:
     subtitles, original = _build_subtitles(raw)
 
     return VideoOptions(
+        upcoming=raw.get("live_status") == "is_upcoming" and not formats,
         video_formats=tuple(video_formats),
         audio_formats=tuple(audio_formats),
         resolutions=tuple(

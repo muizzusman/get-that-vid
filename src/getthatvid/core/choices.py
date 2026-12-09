@@ -18,13 +18,14 @@ No Qt here.
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from getthatvid.core.jobspec import AudioOutput, DownloadMode, JobSpec, SubtitleFormat
-from getthatvid.core.models import VideoInfo
+from getthatvid.core.models import LiveStatus, VideoInfo
 from getthatvid.core.options import VideoOptions
 from getthatvid.core.output import describe
 from getthatvid.core.selector import build_selection, choose_formats
@@ -68,6 +69,8 @@ def available_presets(options: VideoOptions) -> list[Preset]:
     video goes higher) and the video has something at or below it, so a 720p
     video offers Best, 480p and the audio presets.
     """
+    if options.upcoming:  # nothing to go by yet: offer the usual choices
+        return [Preset.BEST, Preset.P1080, Preset.P720, Preset.P480, Preset.MP3, Preset.M4A]
     found: list[Preset] = []
     if options.video_formats:
         found.append(Preset.BEST)
@@ -158,6 +161,35 @@ def _subtitle_line(spec: JobSpec, options: VideoOptions) -> str | None:
     return f"Subtitles as separate {ext} files: {shown}"
 
 
+def starts_in(seconds: float) -> str:
+    """ "in 5 min", "in 2 h 10 min", "in 3 days" for a scheduled start."""
+    if seconds < 60:
+        return "in under a minute"
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return f"in {minutes} min"
+    if minutes < 24 * 60:
+        h, m = divmod(minutes, 60)
+        return f"in {h} h {m} min" if m else f"in {h} h"
+    days = round(minutes / (24 * 60))
+    return f"in {days} day" if days == 1 else f"in {days} days"
+
+
+def live_line(spec: JobSpec, info: VideoInfo, now: float | None = None) -> str | None:
+    """What happens with a live stream or one that hasn't started (M4.4)."""
+    where = "from the start" if spec.live_from_start else "from now"
+    if info.live_status is LiveStatus.IS_LIVE:
+        return f"Live: records {where} until you press Stop"
+    if info.live_status is LiveStatus.IS_UPCOMING:
+        when = info.raw.get("release_timestamp")
+        if isinstance(when, int | float):
+            left = when - (time.time() if now is None else now)
+            if left > 0:
+                return f"Not started: waits for it ({starts_in(left)}), then records it"
+        return "Not started: waits for it, then records it"
+    return None
+
+
 def plan(spec: JobSpec, info: VideoInfo, options: VideoOptions) -> Plan:
     chosen = chosen_formats(spec, info)
     if chosen:
@@ -182,6 +214,8 @@ def plan(spec: JobSpec, info: VideoInfo, options: VideoOptions) -> Plan:
         details.append(line)
     if spec.filename:
         details.append(f"Named from: {spec.filename}")
+    if (line := live_line(spec, info)) is not None:
+        details.append(line)
     return Plan(
         headline=headline,
         size=f"about {format_size(size)}" if size else "",

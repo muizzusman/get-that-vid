@@ -65,6 +65,11 @@ class FakeWorker:
         while (event := self._events.get()) is not None:
             yield event
 
+    stopped = False
+
+    def stop(self):
+        self.stopped = True
+
     def kill(self):
         self.killed = True
         if self.code is None:
@@ -513,6 +518,37 @@ def test_cancel_then_retry_picks_a_fresh_name(env):
     s.retry(jid)
     env.fakes.worker(jid, 2)
     assert env.store.get_job(jid).output == w.job.output  # rebuilt; nothing else took it
+
+
+def _recording(env):
+    s, jid, w = _running(env)
+    w.send("progress", phase="recording", pct=None, bytes=100, total=None, speed=None, eta=3.0)
+    wait_for(lambda: s._runs[jid].phase == "recording", what="recording phase")
+    return s, jid, w
+
+
+def test_stop_recording_keeps_it_and_finishes_as_done(env):
+    s, jid, w = _recording(env)
+    assert s.stop_recording(jid)
+    assert w.stopped and not w.killed and state(env, jid) is R
+    w.succeed()
+    wait_state(env, jid, D)
+
+
+def test_stop_does_nothing_unless_recording(env):
+    s, jid, w = _running(env)
+    assert not s.stop_recording(jid)
+    assert not w.stopped
+    assert not s.stop_recording(12345)
+
+
+def test_pausing_a_recording_stops_it_instead(env):
+    # A live stream can't be picked up where it left off, so keep what's there.
+    s, jid, w = _recording(env)
+    s.pause(jid)
+    assert w.stopped and not w.killed
+    w.succeed()
+    wait_state(env, jid, D)
 
 
 def test_done_wins_over_a_late_pause(env):
