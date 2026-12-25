@@ -128,7 +128,7 @@ get-that-vid/
 │     ├─ settings_dialog.py, first_run.py, about.py, log_view.py
 │     ├─ tray.py, notifications.py, clipboard_watch.py, theme.py
 │     └─ resources/ (icons, qss)
-├─ tests/ (unit/, integration/, fixtures/ with recorded info.json)
+├─ tests/ (unit/, ui/, integration/, fixtures/ with recorded info.json)
 ├─ packaging/ (getthatvid.spec, installer.iss, third_party/ licenses, fetch_binaries.py)
 └─ .github/workflows/ (ci.yml, release.yml)
 ```
@@ -462,6 +462,13 @@ get-that-vid/
     - 34 new tests in `test_telemetry.py`. One sends a report with the real SDK to a local server and checks the bytes for personal data.
     - Checked in the real app with a planted crash and a local server: one clean report with consent on, none with it off. **Not checked yet:** a real Sentry project (needs the DSN), which M5's exit condition asks for.
 - **M5.3 Tests** · M · `tests/unit` (core, store, scheduler with a fake worker), `tests/ui` with pytest-qt smoke tests, and `tests/integration` (marked `network`, run in nightly CI against a short list of stable public test videos).
+  - **Result (2026-12-26):** most tests already existed in one folder, so this sorts them, fills two gaps and adds the nightly run.
+    - **Three suites:** `tests/unit` (869 tests), `tests/ui` (185) and `tests/integration` (94: real worker processes, ffmpeg, YouTube). Five files that mixed these were split. No test was dropped.
+    - **The whole app** (`tests/ui/test_ui_app.py`): `run_gui`, which connects every part, had no test. It now starts in its own process, on a first run and on a later one, and must quit cleanly with no errors in `app.log` and without loading Sentry.
+    - **YouTube** (`tests/integration/test_youtube.py`, 7 tests): 4K formats, a missing video, a channel, a 500-video playlist, a video download, MP3, and a clip with a subtitle file. They use "Me at the zoo" and the Blender channel.
+    - **Nightly** (`.github/workflows/nightly.yml`): runs the YouTube tests at 03:17 UTC, or by hand. YouTube often asks CI machines to sign in; those tests are skipped instead of failing, and the run then shows a warning with the count.
+    - **Not checked yet:** the nightly run on GitHub itself, which can only start once the workflow is on `main`.
+    - **Found on the way:** separate subtitle files aren't in a finished download's file list, so "delete file too" in History leaves them behind.
 - **M5.4 Manual QA script** · S · `docs/QA.md`, a checklist of about 40 flows run before every release (fresh Windows VM, no Python).
 
 ### M6 — Packaging
@@ -532,7 +539,7 @@ get-that-vid/
 | M4.5 | Disk space check | S | ☑ 2026-12-09 |
 | M5.1 | Logging | S | ☑ 2026-12-09 |
 | M5.2 | Crash reporting | M | ☑ 2026-12-26 |
-| M5.3 | Test suites | M | ☐ |
+| M5.3 | Test suites | M | ☑ 2026-12-26 |
 | M5.4 | Manual QA script | S | ☐ |
 | M6.1 | PyInstaller one-folder build | M | ☐ |
 | M6.2 | Bundle ffmpeg and Deno | M | ☐ |

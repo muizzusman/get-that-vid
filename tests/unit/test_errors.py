@@ -9,7 +9,7 @@ from yt_dlp.utils import DownloadError, GeoRestrictedError, PostProcessingError
 
 from getthatvid.core.errors import TEXTS, Action, ErrorCode, ErrorInfo, classify, clean
 
-CASES = json.loads((Path(__file__).parent / "fixtures" / "errors.json").read_text("utf-8"))
+CASES = json.loads((Path(__file__).parents[1] / "fixtures" / "errors.json").read_text("utf-8"))
 
 
 @pytest.mark.parametrize("case", CASES, ids=[f"{c['code']}-{i}" for i, c in enumerate(CASES)])

@@ -10,7 +10,7 @@ from getthatvid.core.models import LiveStatus, VideoInfo
 from getthatvid.core.options import SubtitleKind, build_options
 from getthatvid.core.preview import Tone, badges, describe, thumbnail_candidates
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 
 
 def load(name: str) -> VideoInfo:

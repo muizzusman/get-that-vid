@@ -109,7 +109,7 @@ def test_a_folder_with_the_tool_name_is_not_a_tool(dirs):
 
 
 def test_bundled_dir_in_source_checkout_is_packaging_bin():
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = Path(__file__).resolve().parents[2]
     assert bmod.bundled_bin_dir() == repo_root / "packaging" / "bin"
 
 

@@ -26,7 +26,7 @@ from getthatvid.ui.main_window import ADVANCED, SIMPLE, MainWindow
 from getthatvid.ui.options_panel import AdvancedPage, SeekPreview
 from getthatvid.ui.preview_card import ThumbnailLoader
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 
 
 @cache

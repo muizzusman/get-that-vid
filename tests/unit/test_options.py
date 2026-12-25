@@ -25,7 +25,7 @@ from getthatvid.core.options import (
     video_codec,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 
 
 def load(name: str) -> VideoInfo:
