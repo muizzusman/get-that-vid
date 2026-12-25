@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Iterator
 from typing import Any, Protocol
 
@@ -27,6 +28,12 @@ log = logging.getLogger(__name__)
 Probe = Callable[[YouTubeUrl], VideoInfo]
 
 
+def _explain(exc: BaseException) -> ErrorInfo:
+    """The plain-language error, with the traceback as its detail (for the log
+    and crash reports)."""
+    return classify(exc, detail="".join(traceback.format_exception(exc))[-4000:])
+
+
 class _Job(QRunnable):
     def __init__(self, fetcher: VideoFetcher, url: YouTubeUrl, token: int) -> None:
         super().__init__()
@@ -38,7 +45,7 @@ class _Job(QRunnable):
             options = build_options(info)
         except Exception as exc:  # every failure becomes a plain-language error
             log.info("Fetching %s failed: %s", self._url.canonical_url, exc)
-            self._fetcher._done.emit(self._token, None, None, classify(exc))
+            self._fetcher._done.emit(self._token, None, None, _explain(exc))
             return
         self._fetcher._done.emit(self._token, info, options, None)
 
@@ -133,7 +140,7 @@ class _ListJob(QRunnable):
             return
         except Exception as exc:
             log.info("Listing %s failed: %s", self._url.canonical_url, exc)
-            f._failed.emit(token, classify(exc))
+            f._failed.emit(token, _explain(exc))
             return
         f._finished.emit(token)
 

@@ -452,6 +452,15 @@ get-that-vid/
     - 14 new tests in `test_applog.py`, `test_crashlog.py` (including a real access violation in a child process) and `test_ui_qt_log.py`.
     - Checked in the real app with a temporary `GETTHATVID_HOME`: the startup line had its fields, and a planted crash.log was copied into app.log and emptied.
 - **M5.2 Crash reporting (opt-in)** · M · Sentry SDK, initialised only after consent. Strips usernames from paths, URLs and video IDs. Covers unhandled exceptions in Qt and in workers, and errors classed as `UNKNOWN`. Uses the Sentry free tier (D22): the DSN comes from the `SENTRY_DSN` CI secret at build time, and an empty DSN means off. No other telemetry (D25). **You need to:** create the Sentry project and add the secret before M6.4.
+  - **Result (2026-12-26):** `services/telemetry.py` (`CrashReporter`), wired up in `app.py`.
+    - **Off unless both are true:** the user ticked "Send crash reports", and the build has a DSN. Until then `sentry_sdk` isn't even imported. Changing the setting applies at once, and switching it off drops reports that haven't been sent.
+    - **What is reported:** unhandled errors on any thread (through M5.1's crash hooks), a hard crash from the previous session (`crash.log`), and downloads and link lookups that fail as `UNKNOWN`. Known errors (private video, no connection…) are never sent. Workers don't use Sentry: the app reports for them, from the error detail they already send. Links in a multi-link drop that fail aren't reported.
+    - **Built from an allowlist:** error type, scrubbed message, and file, function and line for each step, plus app, Windows, Python, Qt and yt-dlp versions. Only the traceback's text is read, so variables and source lines can't get in. SDK 3.0's defaults collect more than 2.x did, so its integrations are off and `before_send` drops whatever it adds, such as the computer name. It also asks Sentry not to store the IP address.
+    - **Scrubbed from messages:** links, video, playlist and channel IDs, paths, file names, emails, IP addresses, long tokens, the user name, and the job's own title. Text after a path is dropped as well, because a path can contain anything.
+    - **Limits:** the same error is sent once per session, with at most 10 reports per session. COM errors that Qt survives (codes `0x8…`) don't count as crashes.
+    - **DSN:** `scripts/write_build_info.py` writes the git-ignored `_build_info.py` from `SENTRY_DSN`; M6.4 must run it before PyInstaller. To try it from source, set `GETTHATVID_SENTRY_DSN`.
+    - 34 new tests in `test_telemetry.py`. One sends a report with the real SDK to a local server and checks the bytes for personal data.
+    - Checked in the real app with a planted crash and a local server: one clean report with consent on, none with it off. **Not checked yet:** a real Sentry project (needs the DSN), which M5's exit condition asks for.
 - **M5.3 Tests** · M · `tests/unit` (core, store, scheduler with a fake worker), `tests/ui` with pytest-qt smoke tests, and `tests/integration` (marked `network`, run in nightly CI against a short list of stable public test videos).
 - **M5.4 Manual QA script** · S · `docs/QA.md`, a checklist of about 40 flows run before every release (fresh Windows VM, no Python).
 
@@ -522,7 +531,7 @@ get-that-vid/
 | M4.4 | Live and premieres | S | ☑ 2026-12-09 |
 | M4.5 | Disk space check | S | ☑ 2026-12-09 |
 | M5.1 | Logging | S | ☑ 2026-12-09 |
-| M5.2 | Crash reporting | M | ☐ |
+| M5.2 | Crash reporting | M | ☑ 2026-12-26 |
 | M5.3 | Test suites | M | ☐ |
 | M5.4 | Manual QA script | S | ☐ |
 | M6.1 | PyInstaller one-folder build | M | ☐ |
