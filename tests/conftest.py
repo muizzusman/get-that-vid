@@ -28,6 +28,11 @@ def pytest_addoption(parser):
         default=False,
         help="also run tests marked 'network' (they talk to YouTube)",
     )
+    parser.addoption(
+        "--frozen-exe",
+        metavar="EXE",
+        help="run the integration tests' workers from this built exe, and test_frozen.py",
+    )
 
 
 def pytest_collection_modifyitems(config, items):

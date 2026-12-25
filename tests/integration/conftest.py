@@ -1,7 +1,15 @@
-"""When YouTube itself refuses to answer, a network test is skipped, not failed."""
+"""Integration test setup.
+
+* When YouTube itself refuses to answer, a network test is skipped, not failed.
+* ``--frozen-exe dist\\GetThatVid\\GetThatVid.exe`` runs every worker from the
+  built app instead of from the source (M6.1).
+"""
+
+from pathlib import Path
 
 import pytest
 
+from getthatvid.core import worker_client
 from getthatvid.core.errors import ErrorCode, classify
 
 # YouTube often asks servers (like CI's) to sign in. That says nothing about the app.
@@ -20,3 +28,21 @@ def pytest_pyfunc_call(pyfuncitem):
         if pyfuncitem.get_closest_marker("network") and blocked(str(exc)):
             pytest.skip(f"blocked by YouTube: {classify(str(exc)).title}")
         raise
+
+
+@pytest.fixture(scope="session")
+def frozen_exe(request) -> Path | None:
+    given = request.config.getoption("--frozen-exe")
+    if given is None:
+        return None
+    exe = Path(given).resolve()
+    assert exe.is_file(), f"--frozen-exe: no such file: {exe}"
+    return exe
+
+
+@pytest.fixture(autouse=True)
+def frozen_workers(frozen_exe, monkeypatch):
+    if frozen_exe is not None:
+        monkeypatch.setattr(
+            worker_client, "worker_command", lambda job: [str(frozen_exe), "--worker", str(job)]
+        )

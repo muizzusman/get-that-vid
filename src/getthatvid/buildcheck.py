@@ -1,0 +1,65 @@
+"""``--check-build``: does this build contain everything the app needs? (M6.1)
+
+The build leaves out the parts of Qt the app doesn't use
+(``packaging/getthatvid.spec``). A part left out by mistake fails quietly: a
+missing thumbnail or icon, not an error. This prints what works as JSON, for
+the frozen tests to compare. It needs no network and shows no window.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+from typing import Any
+
+# Loaded only when needed, so a build without them would still start.
+LAZY_MODULES = ("brotli", "Cryptodome.Cipher.AES", "mutagen.mp4", "sentry_sdk", "sqlite3",
+                "websockets.sync.client")  # fmt: skip
+
+
+def _missing_modules() -> list[str]:
+    missing = []
+    for name in LAZY_MODULES:
+        try:
+            importlib.import_module(name)
+        except ImportError as exc:
+            missing.append(f"{name}: {exc}")
+    return missing
+
+
+def _solver_scripts() -> bool:
+    """yt-dlp-ejs: the scripts Deno runs for YouTube (F01)."""
+    try:
+        from yt_dlp_ejs.yt import solver
+
+        return bool(solver.core() and solver.lib())
+    except (ImportError, OSError):
+        return False
+
+
+def collect() -> dict[str, Any]:
+    import certifi
+    from PySide6.QtGui import QImageReader
+    from PySide6.QtNetwork import QSslSocket
+
+    from getthatvid.app import create_app
+    from getthatvid.ui.theme import ASSETS
+    from getthatvid.ui.tray import app_icon
+
+    app = create_app(["getthatvid"])
+    formats = QImageReader.supportedImageFormats()
+    return {
+        "platform": app.platformName(),
+        "image_formats": sorted(bytes(f.data()).decode() for f in formats),
+        "https": QSslSocket.supportsSsl(),
+        "icon": not app_icon().pixmap(32, 32).isNull(),
+        "theme_images": sorted(p.name for p in ASSETS.glob("*.svg")),
+        "certificates": bool(certifi.contents()),
+        "solver_scripts": _solver_scripts(),
+        "missing_modules": _missing_modules(),
+    }
+
+
+def run() -> int:
+    print(json.dumps(collect(), indent=2))
+    return 0

@@ -39,6 +39,19 @@ Tests that talk to YouTube are skipped by default; CI runs them every night. Run
 
 YouTube downloads also need **ffmpeg** and **Deno** on `PATH` during development (for example `winget install Gyan.FFmpeg DenoLand.Deno`). Release builds bundle both.
 
+### Building the app
+
+```powershell
+.venv\Scripts\python -m pip install --require-hashes -r requirements\build.txt
+.venv\Scripts\python -m PyInstaller --noconfirm packaging\getthatvid.spec
+```
+
+This makes `dist\GetThatVid\GetThatVid.exe`. Test it, with the download workers running from the exe:
+
+```powershell
+.venv\Scripts\python -m pytest tests/integration --frozen-exe dist\GetThatVid\GetThatVid.exe
+```
+
 ### Dependencies
 
 - Dependencies are declared, with lower bounds only, in [pyproject.toml](pyproject.toml).
