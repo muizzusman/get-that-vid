@@ -13,7 +13,8 @@
 Workers enable ``faulthandler`` on their stderr instead (``core/worker.py``):
 the scheduler already keeps a worker's last stderr lines as the error detail.
 
-M5.2 (Sentry, opt-in) adds its own reporting on top of these hooks.
+*on_crash* gets each unhandled exception too, for the opt-in crash reports
+(``services/telemetry.py``, M5.2).
 
 No Qt here.
 """
@@ -24,6 +25,7 @@ import faulthandler
 import logging
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -57,8 +59,8 @@ class CrashLogging:
             self._fault_file = None
 
 
-def read_previous_crash(logs_dir: Path) -> str | None:
-    """The text a hard crash left in crash.log last time, or None."""
+def read_previous_crash(logs_dir: Path, limit: int | None = CRASH_LINES) -> str | None:
+    """The text a hard crash left in crash.log last time (its last *limit* lines), or None."""
     try:
         text = (logs_dir / CRASH_FILE).read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
@@ -67,20 +69,22 @@ def read_previous_crash(logs_dir: Path) -> str | None:
     if not text:
         return None
     lines = text.splitlines()
-    if len(lines) > CRASH_LINES:
-        lines = [f"(first {len(lines) - CRASH_LINES} lines left out)", *lines[-CRASH_LINES:]]
+    if limit is not None and len(lines) > limit:
+        lines = [f"(first {len(lines) - limit} lines left out)", *lines[-limit:]]
     return "\n".join(lines)
 
 
-def install_crash_logging(logs_dir: Path | None) -> CrashLogging:
+def install_crash_logging(
+    logs_dir: Path | None, on_crash: Callable[[BaseException], object] | None = None
+) -> CrashLogging:
     """Log unhandled exceptions and keep hard crashes in *logs_dir*/crash.log.
     Call once, after ``setup_logging``."""
     state = CrashLogging()
 
     if logs_dir is not None:
-        state.previous_crash = read_previous_crash(logs_dir)
+        state.previous_crash = read_previous_crash(logs_dir, limit=None)
         if state.previous_crash:
-            log.error("The last session crashed:\n%s", state.previous_crash)
+            log.error("The last session crashed:\n%s", read_previous_crash(logs_dir))
         try:
             # "w" empties it: only this session's crash should be in it next time.
             state._fault_file = (logs_dir / CRASH_FILE).open("w", encoding="utf-8")
@@ -91,12 +95,21 @@ def install_crash_logging(logs_dir: Path | None) -> CrashLogging:
                 state._fault_file.close()
                 state._fault_file = None
 
+    def tell(exc: BaseException) -> None:
+        if on_crash is None:
+            return
+        try:
+            on_crash(exc)
+        except Exception:  # must not hide the crash itself
+            log.exception("Handling a crash failed")
+
     previous_hook = sys.excepthook
 
     def excepthook(kind: type[BaseException], exc: BaseException, tb: TracebackType | None) -> None:
         if not issubclass(kind, KeyboardInterrupt):
             log.critical("Unhandled error", exc_info=(kind, exc, tb),
                          extra={"fields": {"thread": "main", "error": kind.__name__}})  # fmt: skip
+            tell(exc)
         previous_hook(kind, exc, tb)
 
     previous_threading = threading.excepthook
@@ -109,6 +122,8 @@ def install_crash_logging(logs_dir: Path | None) -> CrashLogging:
                 exc_info=(args.exc_type, args.exc_value or args.exc_type(), args.exc_traceback),
                 extra={"fields": {"thread": name, "error": args.exc_type.__name__}},
             )  # fmt: skip
+            if args.exc_value is not None:
+                tell(args.exc_value)
         previous_threading(args)
 
     state._excepthook = previous_hook

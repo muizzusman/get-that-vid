@@ -10,6 +10,7 @@ venv/
 htmlcov/
 
 # Build output
+src/getthatvid/_build_info.py
 build/
 dist/
 *.spec.bak

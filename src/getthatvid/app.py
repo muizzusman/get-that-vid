@@ -7,6 +7,7 @@ settings and shows the main window.
 
 from __future__ import annotations
 
+import atexit
 import logging
 import sys
 from pathlib import Path
@@ -55,7 +56,8 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.services.crashlog import install_crash_logging
     from getthatvid.services.history import History
     from getthatvid.services.scheduler import Scheduler
-    from getthatvid.services.store import Store
+    from getthatvid.services.store import JobState, Store
+    from getthatvid.services.telemetry import CrashReporter
     from getthatvid.ui.clipboard import ClipboardWatcher, LinkToast
     from getthatvid.ui.controller import MainController
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
@@ -82,7 +84,11 @@ def run_gui(initial_url: str | None = None) -> int:
     logging.getLogger("getthatvid").info(
         "%s %s starting", APP_NAME, __version__, extra={"fields": startup_fields(qt_version)}
     )
-    install_crash_logging(paths.logs_dir)
+    reporter = CrashReporter(qt_version=qt_version)  # sends nothing without consent (M5.2)
+    reporter.set_enabled(settings.crash_reports)
+    atexit.register(reporter.close)  # also after a crash during startup
+    crashes = install_crash_logging(paths.logs_dir, on_crash=reporter.report_exception)
+    reporter.report_previous_crash(crashes.previous_crash)
     install_qt_log()
     app.setWindowIcon(app_icon())
     themes = ThemeManager(app, settings.theme)
@@ -120,6 +126,19 @@ def run_gui(initial_url: str | None = None) -> int:
     bridge.event.connect(model.apply)
     bridge.event.connect(job_logs.on_event)
 
+    def report_failed_job(job_id: int, kind: str, data: dict[str, Any]) -> None:
+        if not reporter.active or kind != "state" or data.get("state") != JobState.FAILED:
+            return
+        job = store.get_job(job_id)
+        private = (
+            (job.spec.title, job.spec.video_id, job.spec.playlist_id, job.spec.playlist_title)
+            if job is not None
+            else ()
+        )
+        reporter.report_error(data.get("error"), "download", private)
+
+    bridge.event.connect(report_failed_job)
+
     def diagnostics() -> str:
         from getthatvid.diagnose import collect
         from getthatvid.services.applog import diagnostics_report
@@ -145,11 +164,15 @@ def run_gui(initial_url: str | None = None) -> int:
         window, history_model, History(store), enqueue=lambda spec: scheduler.add([spec])
     )
     bridge.event.connect(history.on_event)
+    videos = VideoFetcher(default_probe(ytdlp_options), window)
+    playlists = PlaylistFetcher(default_lister(ytdlp_options), window)
+    videos.failed.connect(lambda _token, error: reporter.report_error(error, "lookup"))
+    playlists.failed.connect(lambda _token, error: reporter.report_error(error, "lookup"))
     MainController(
         window,
-        VideoFetcher(default_probe(ytdlp_options), window),
+        videos,
         enqueue=lambda spec: scheduler.add([spec]),
-        lister=PlaylistFetcher(default_lister(ytdlp_options), window),
+        lister=playlists,
         filename_template=lambda: settings.filename_template,
         link_probe=default_probe(ytdlp_options),  # several dropped links
         download_dir=settings.download_dir,  # free space check (M4.5)
@@ -214,6 +237,7 @@ def run_gui(initial_url: str | None = None) -> int:
     )
     prefs.applied.connect(lambda _s: scheduler.settings_changed())
     prefs.applied.connect(lambda s: set_level(s.log_level))
+    prefs.applied.connect(lambda s: reporter.set_enabled(s.crash_reports))
     window.show()
     if needs_first_run(settings):
         welcome = FirstRunDialog(settings, window, preview_theme=themes.apply)

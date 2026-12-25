@@ -7,8 +7,8 @@ file.
 
 What takes effect when: theme, download folder, file names, the "file exists"
 rule, parallel downloads and the playlist pause apply to the next download at
-once, and so does the log detail. Cookies (M4.3), crash reports (M5.2) and
-updates (M6) are saved now and used by those features. The programs folder
+once, and so do the log detail, cookies (M4.3) and crash reports (M5.2).
+Updates (M6) are saved now and used by that feature. The programs folder
 needs a restart. Advanced also has "View log" and "Copy diagnostics" (M3.9).
 """
 
