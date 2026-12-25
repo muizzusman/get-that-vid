@@ -497,6 +497,14 @@ get-that-vid/
     - **The offer is a promise:** for three years after each release, anyone may ask for the source of that ffmpeg build and its libraries through GitHub issues. Saving those sources with each release (M6.4) makes it easy to keep.
 - **M6.3 Installer (Inno Setup)** · M
   - Do: per-user install by default (no admin), Start-menu entry, optional desktop shortcut, optional `getthatvid://` link handler, an uninstaller that asks whether to keep user data, and a silent-install switch (used by the auto-updater).
+  - **Result (2026-12-26):** `python packaging\build_installer.py` makes `GetThatVid-Setup-<version>.exe`, 132 MB. It installs to `%LOCALAPPDATA%\Programs\Get That Vid` without an administrator. Inno Setup 6.7.4 is pinned by SHA-256 and unpacked in `build\tools`, not installed on the build PC.
+    - **Closing the app:** `GetThatVid.exe --quit` asks the running copy to close, pauses its downloads and returns when the process is gone. Setup and the uninstaller use it, because the app normally hides in the tray when closed. M7.2 can use it too.
+    - **Silent install (M7.2):** `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1`.
+    - **Uninstall** asks whether to delete settings, queue and history (No by default; silently: `/DELETEDATA=1`). It deletes only files the app writes, never anything else in that folder.
+    - **`getthatvid://` links** are optional and off by default. Only YouTube links get through, they are only put in the link box, and `--open-link` treats the rest of the command line as the link, so a web page can't pass options.
+    - **Tested** by `test_installer.py`, also on every PR: install, upgrade over a running copy and relaunch, uninstall with and without the data.
+    - **Found on the way (from M6.2):** clips and live recordings ignored the bundled ffmpeg, so they failed on PCs without their own. Fixed in its own PR.
+    - **Not checked yet:** a clean Windows 10/11 VM (the M6 exit check).
 - **M6.4 Release build workflow** · M · pushing a `v*` tag builds, tests, packages, uploads `GetThatVid-Setup-x.y.z.exe` and `SHA256SUMS`, and drafts release notes from conventional commits.
 
 ### M7 — Updates
@@ -560,7 +568,7 @@ get-that-vid/
 | M5.4 | Manual QA script | S | ☑ 2026-12-26 |
 | M6.1 | PyInstaller one-folder build | M | ☑ 2026-12-26 |
 | M6.2 | Bundle ffmpeg and Deno | M | ☑ 2026-12-26 |
-| M6.3 | Inno Setup installer | M | ☐ |
+| M6.3 | Inno Setup installer | M | ☑ 2026-12-26 |
 | M6.4 | Release workflow | M | ☐ |
 | M7.1 | yt-dlp updater | M | ☐ |
 | M7.2 | App updater | M | ☐ |

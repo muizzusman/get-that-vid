@@ -3,7 +3,8 @@
 The first copy takes a named Windows mutex and listens on a local socket (a
 named pipe). A second copy finds the mutex taken, sends its command-line URL
 (or "" for "just show yourself") down the pipe and exits; the first copy
-opens that URL and comes to the front.
+opens that URL and comes to the front. ``QUIT`` instead of a URL asks it to
+close, for the installer (``--quit``, M6.3).
 
 The mutex is the lock because on Windows two QLocalServers can listen on the
 same pipe name at once, so the pipe alone can't tell who was first. Windows
@@ -27,7 +28,11 @@ from getthatvid import APP_ID
 
 log = logging.getLogger(__name__)
 
+QUIT = "--quit"  # can't be mistaken for a link: the command line takes it as an option
+QUIT_TIMEOUT_S = 30.0
+
 _ERROR_ALREADY_EXISTS = 183
+_SYNCHRONIZE = 0x00100000
 _ASFW_ANY = -1
 
 
@@ -54,6 +59,33 @@ class _Mutex:
             self.handle = None
 
 
+class _Process:
+    """Another process, held so its end can be waited for."""
+
+    def __init__(self, pipe: int) -> None:
+        """The process at the other end of the named pipe handle *pipe*."""
+        self._k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        self._k32.OpenProcess.restype = wintypes.HANDLE
+        self._k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        self._k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        self._k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._k32.GetNamedPipeServerProcessId.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG),
+        ]  # fmt: skip
+        pid = wintypes.ULONG()
+        self._k32.GetNamedPipeServerProcessId(pipe, ctypes.byref(pid))
+        self._handle = self._k32.OpenProcess(_SYNCHRONIZE, False, pid.value)
+
+    def wait(self, timeout_s: float) -> bool:
+        """True once it has ended (or was already gone)."""
+        if not self._handle:
+            return True
+        ended = self._k32.WaitForSingleObject(self._handle, int(timeout_s * 1000)) == 0
+        self._k32.CloseHandle(self._handle)
+        self._handle = None
+        return ended
+
+
 class SingleInstance(QObject):
     """``acquire()`` -> True in the first copy, which then gets
     ``message_received(url)``; in a later copy, call ``send(url)`` and exit."""
@@ -66,6 +98,7 @@ class SingleInstance(QObject):
         self._mutex: _Mutex | None = None
         self._server: QLocalServer | None = None
         self._buffers: dict[QLocalSocket, bytes] = {}
+        self._receiver: _Process | None = None  # who got the last send()
 
     @property
     def is_primary(self) -> bool:
@@ -105,6 +138,8 @@ class SingleInstance(QObject):
             sock = QLocalSocket()
             sock.connectToServer(self.key)
             if sock.waitForConnected(500):
+                if sys.platform == "win32":
+                    self._receiver = _Process(int(sock.socketDescriptor()))
                 sock.write(message.encode("utf-8") + b"\n")
                 # The write completes once the first copy reads it, which can
                 # take longer than one wait; waitForBytesWritten's result alone
@@ -121,6 +156,16 @@ class SingleInstance(QObject):
                 log.warning("Couldn't reach the running copy: %s", sock.errorString())
                 return False
             time.sleep(0.1)
+
+    def quit_running(self, timeout_s: float = QUIT_TIMEOUT_S) -> bool:
+        """Close the running copy, if any, and wait until its process has ended,
+        so its files can be replaced. False if it is still there."""
+        if self.acquire():
+            self.close()
+            return True
+        if not self.send(QUIT):
+            return False
+        return self._receiver is None or self._receiver.wait(timeout_s)
 
     def close(self) -> None:
         for sock in list(self._buffers):

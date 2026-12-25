@@ -184,3 +184,34 @@ def test_window_opens_without_errors(exe, isolated_app_home):
     log = "".join(p.read_text("utf-8") for p in (isolated_app_home / "logs").glob("*.log"))
     assert "starting" in log and "frozen" in log
     assert not [line for line in log.splitlines() if "ERROR" in line or "CRITICAL" in line]
+
+
+def _start(exe: Path) -> subprocess.Popen:
+    app = subprocess.Popen([str(exe)])
+    deadline = time.monotonic() + TIMEOUT
+    while not _window_titles(app.pid):
+        assert app.poll() is None and time.monotonic() < deadline
+        time.sleep(0.2)
+    return app
+
+
+@pytest.mark.parametrize("welcome", [True, False], ids=["welcome dialog", "main window"])
+def test_quit_closes_the_running_copy(exe, isolated_app_home, welcome):
+    settings = isolated_app_home / "settings.json"
+    if not welcome:
+        isolated_app_home.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"crash_reports": false, "close_to_tray": true}', "utf-8")
+    app = _start(exe)
+    try:
+        assert run(exe, "--quit").returncode == 0
+        assert app.wait(1) == 0  # --quit returns only once it has ended
+        if welcome:  # nothing was answered, so it asks again next time
+            assert (
+                not settings.exists() or json.loads(settings.read_text())["crash_reports"] is None
+            )
+    finally:
+        app.kill()
+
+
+def test_quit_with_nothing_running(exe):
+    assert run(exe, "--quit").returncode == 0

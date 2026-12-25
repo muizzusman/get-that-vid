@@ -43,7 +43,7 @@ class Download:
     version: str
     url: str
     sha256: str
-    files: tuple[str, ...]  # patterns inside the zip
+    files: tuple[str, ...] = ()  # patterns inside the zip
     rename: tuple[tuple[str, str], ...] = ()
 
     def target(self, member: str) -> str | None:
@@ -80,9 +80,9 @@ def _sha256(path: Path) -> str:
 
 
 def download(item: Download, folder: Path) -> Path:
-    """The verified zip, from *folder* if it is already there."""
+    """The verified file, from *folder* if it is already there."""
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{item.name}-{item.version}.zip"
+    target = folder / f"{item.name}-{item.version}{PurePosixPath(item.url).suffix}"
     if target.is_file() and _sha256(target) == item.sha256:
         return target
     part = target.with_suffix(".part")

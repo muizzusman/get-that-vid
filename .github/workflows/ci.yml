@@ -89,3 +89,11 @@ jobs:
           --frozen-exe dist/GetThatVid/GetThatVid.exe
         env:
           QT_QPA_PLATFORM: offscreen
+
+      - name: Installer
+        run: python packaging/build_installer.py
+
+      - name: Test the installer
+        run: |
+          $setup = (Get-Item dist/GetThatVid-Setup-*.exe).FullName
+          python -m pytest tests/integration/test_installer.py --installer $setup -rs
