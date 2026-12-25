@@ -29,6 +29,7 @@ No Qt here.
 from __future__ import annotations
 
 import contextlib
+import faulthandler
 import json
 import logging
 import os
@@ -548,6 +549,10 @@ def main(job_path: str, *, watch_stdin: bool = True) -> int:
     events_stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     events = EventWriter(events_stream)
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    # A hard crash's stack goes to stderr, whose last lines become the error
+    # detail the scheduler logs (M5.1).
+    with contextlib.suppress(OSError, ValueError, RuntimeError):
+        faulthandler.enable(file=sys.stderr, all_threads=True)
 
     try:
         job = WorkerJob.read(Path(job_path))

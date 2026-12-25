@@ -42,6 +42,7 @@ def create_app(argv: list[str] | None = None) -> QApplication:
 
 
 def run_gui(initial_url: str | None = None) -> int:
+    from PySide6 import __version__ as qt_version
     from PySide6.QtWidgets import QSystemTrayIcon
 
     from getthatvid.config import load_settings, save_settings
@@ -50,7 +51,8 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.core.urls import YouTubeUrl
     from getthatvid.instance import SingleInstance, instance_key
     from getthatvid.paths import app_paths
-    from getthatvid.services.applog import JobLogs, set_level, setup_logging
+    from getthatvid.services.applog import JobLogs, set_level, setup_logging, startup_fields
+    from getthatvid.services.crashlog import install_crash_logging
     from getthatvid.services.history import History
     from getthatvid.services.scheduler import Scheduler
     from getthatvid.services.store import Store
@@ -60,6 +62,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.ui.first_run import FirstRunDialog, needs_first_run
     from getthatvid.ui.history_view import HistoryModel, attach_history
     from getthatvid.ui.log_viewer import LogController
+    from getthatvid.ui.qt_log import install_qt_log
     from getthatvid.ui.queue_model import QueueBridge, QueueModel, overall
     from getthatvid.ui.queue_view import attach_queue
     from getthatvid.ui.settings_dialog import SettingsController
@@ -76,8 +79,11 @@ def run_gui(initial_url: str | None = None) -> int:
 
     settings = load_settings(paths.settings_file)
     memory_log = setup_logging(paths.logs_dir, settings.log_level)
-    logging.getLogger("getthatvid").info("%s %s starting", APP_NAME, __version__)
-    job_logs = JobLogs()
+    logging.getLogger("getthatvid").info(
+        "%s %s starting", APP_NAME, __version__, extra={"fields": startup_fields(qt_version)}
+    )
+    install_crash_logging(paths.logs_dir)
+    install_qt_log()
     app.setWindowIcon(app_icon())
     themes = ThemeManager(app, settings.theme)
     window = MainWindow()
@@ -93,6 +99,15 @@ def run_gui(initial_url: str | None = None) -> int:
         }
 
     store = Store(paths.db_file)
+
+    def describe_job(job_id: int) -> dict[str, Any]:
+        """The fields every app log line about a job carries (M5.1)."""
+        job = store.get_job(job_id)
+        if job is None:
+            return {}
+        return {"video": job.spec.video_id, "playlist": job.spec.playlist_id}
+
+    job_logs = JobLogs(describe=describe_job)
     bridge = QueueBridge()  # scheduler events arrive on its threads
     scheduler = Scheduler(
         store,
