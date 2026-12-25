@@ -186,8 +186,12 @@ def clip_vtt(text: str, clip: ClipRange) -> str:
 # --- the postprocessor ------------------------------------------------------------------
 
 
+SAVED_KEY = "getthatvid_subtitle_files"  # in the info dict: the separate files written
+
+
 class SubtitlesPP(FFmpegPostProcessor):
-    """Fetch the job's subtitles, then embed them or write them next to the file."""
+    """Fetch the job's subtitles, then embed them or write them next to the file.
+    Separate files are listed in ``info[SAVED_KEY]``, so the worker can report them."""
 
     def __init__(self, downloader: Any = None, spec: JobSpec | None = None) -> None:
         super().__init__(downloader)
@@ -310,11 +314,11 @@ class SubtitlesPP(FFmpegPostProcessor):
                 self.report_warning(
                     f"Subtitles couldn't be embedded, so they were saved as files: {exc}"
                 )
-                self._save_files(video, got)
+                info[SAVED_KEY] = [str(f) for f in self._save_files(video, got)]
             else:
                 for _, path in got:
                     path.unlink(missing_ok=True)
             return [], info
 
-        self._save_files(video, got)
+        info[SAVED_KEY] = [str(f) for f in self._save_files(video, got)]
         return [], info

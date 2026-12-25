@@ -188,7 +188,7 @@ def test_embed_in_each_container(server, media, tmp_path, container, codec):
         (codec, "eng", "English"),
         (codec, "fra", "French (auto-translated)"),
     ]
-    assert leftovers(tmp_path) == []
+    assert leftovers(tmp_path) == [] and len(events[-1]["files"]) == 1
     assert not list(tmp_path.glob("*.vtt")) and not list(tmp_path.glob("*.srt"))
     assert "embedding" in [e.get("phase") for e in events]
 
@@ -202,6 +202,7 @@ def test_separate_files(server, media, tmp_path, fmt):
     en = tmp_path / f"Local test [{VID}].en.{fmt.value}"
     fr = tmp_path / f"Local test [{VID}].fr.{fmt.value}"
     assert "two" in en.read_text(encoding="utf-8") and "deux" in fr.read_text(encoding="utf-8")
+    assert [Path(f) for f in events[-1]["files"][1:]] == [en.resolve(), fr.resolve()]
     if fmt is SubtitleFormat.SRT:
         assert "00:00:01,200 --> 00:00:01,800" in en.read_text(encoding="utf-8")
     assert leftovers(tmp_path) == []
@@ -213,7 +214,8 @@ def test_audio_only_saves_files_even_with_embed_on(server, media, tmp_path):
              audio_output=AudioOutput.MP3, embed_subtitles=True)  # fmt: skip
     events = run(s, tmp_path, make_info(server, media, video=False, subtitles={"en": "en.vtt"}))
     assert Path(events[-1]["files"][0]).suffix == ".mp3"
-    assert (tmp_path / f"Local test [{VID}].en.srt").exists()
+    srt = tmp_path / f"Local test [{VID}].en.srt"
+    assert srt.exists() and events[-1]["files"][1:] == [str(srt.resolve())]
     assert leftovers(tmp_path) == []
 
 

@@ -6,6 +6,7 @@ from getthatvid.config import Settings
 from getthatvid.core.jobspec import DownloadMode, JobSpec
 from getthatvid.core.worker import WorkerJob
 from getthatvid.core.worker_client import WorkerProcess
+from getthatvid.services.history import History
 from getthatvid.services.scheduler import Scheduler, partial_files
 from getthatvid.services.store import Store
 from localyt import FFMPEG, Media, make_info, needs_ffmpeg
@@ -127,4 +128,37 @@ def test_app_killed_mid_download_resumes_after_restart(server, media, tmp_path):
         assert any(start >= kept for start in Media.ranges)  # continued, not restarted
     finally:
         second.shutdown()
+        store.close()
+
+
+@needs_ffmpeg
+def test_deleting_from_history_takes_separate_subtitles_too(server, media, tmp_path):
+    settings = Settings(download_folder=str(tmp_path / "dl"))
+    store = Store(tmp_path / "db.sqlite")
+    vid = "subtitles00"
+    info = make_info(server, media, video_id=vid, title="Subs", subtitles={"en": "en.vtt"})
+
+    def start_worker(job_path: Path) -> WorkerProcess:
+        job = WorkerJob.read(job_path)
+        WorkerJob(job.spec, job.output, job.policy, job.ytdlp_options, info).write(job_path)
+        return WorkerProcess(job_path)
+
+    s = Scheduler(store, tmp_path / "runtime", settings=lambda: settings,
+                  ytdlp_options=lambda: {"ffmpeg_location": FFMPEG},
+                  start_worker=start_worker)  # fmt: skip
+    s.start()
+    try:
+        s.add([JobSpec(video_id=vid, title="Subs", subtitles=("manual:en",),
+                       embed_subtitles=False)])  # fmt: skip
+        assert s.wait_idle(60)
+        (entry,) = store.history()
+        names = [Path(f).name for f in entry.files]
+        assert names == ["Subs [subtitles00].mp4", "Subs [subtitles00].en.srt"]
+        assert entry.size == sum(Path(f).stat().st_size for f in entry.files)
+        # Path.unlink stands in for the Recycle Bin.
+        result = History(store, recycler=Path.unlink).delete([entry.id], delete_files=True)
+        assert result.deleted == [entry.id]
+        assert not list((tmp_path / "dl").iterdir())
+    finally:
+        s.shutdown()
         store.close()

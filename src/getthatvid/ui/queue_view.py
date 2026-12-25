@@ -548,7 +548,7 @@ class QueueController(QObject):
             self._file_action(action, row)
 
     def _file_action(self, action: Action, row: QueueRow) -> None:
-        files = [Path(f) for f in row.files]
+        files = [Path(f) for f in row.files[:1]]  # the video; subtitle files come after it
         existing = [f for f in files if f.exists()]
         if not existing:
             self.status("The file isn't there any more: it was moved or deleted.")

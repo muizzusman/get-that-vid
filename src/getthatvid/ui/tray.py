@@ -184,7 +184,7 @@ class DownloadNotifier(QObject):
             return
         if len(done) == 1 and not failed:
             row = done[0]
-            files = [Path(f) for f in row.files]
+            files = [Path(f) for f in row.files[:1]]  # the video, not its subtitles
             self.tray.notify("Download finished", row.title, lambda: self._open(files))
         elif done and not failed:
             self.tray.notify(

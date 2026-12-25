@@ -74,7 +74,7 @@ LABEL = {
 @dataclass(frozen=True)
 class HistoryRow:
     entry: HistoryEntry
-    missing: bool  # none of its files is where it was saved
+    missing: bool  # the video or audio file isn't where it was saved
 
     @property
     def id(self) -> int:
@@ -82,7 +82,7 @@ class HistoryRow:
 
     @classmethod
     def of(cls, entry: HistoryEntry) -> HistoryRow:
-        return cls(entry, not History.existing_files(entry))
+        return cls(entry, History.main_file(entry) is None)
 
 
 # --- what a row says ----------------------------------------------------------------------
