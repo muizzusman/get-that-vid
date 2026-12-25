@@ -37,16 +37,17 @@ Tests that talk to YouTube are skipped by default; CI runs them every night. Run
 .venv\Scripts\python -m pytest --network
 ```
 
-YouTube downloads also need **ffmpeg** and **Deno** on `PATH` during development (for example `winget install Gyan.FFmpeg DenoLand.Deno`). Release builds bundle both.
+YouTube downloads also need **ffmpeg** and **Deno** on `PATH` during development (for example `winget install Gyan.FFmpeg DenoLand.Deno`), or in `packaging\bin` (see [Building the app](#building-the-app)), which is used first. Release builds bundle both.
 
 ### Building the app
 
 ```powershell
 .venv\Scripts\python -m pip install --require-hashes -r requirements\build.txt
+.venv\Scripts\python packaging\fetch_binaries.py
 .venv\Scripts\python -m PyInstaller --noconfirm packaging\getthatvid.spec
 ```
 
-This makes `dist\GetThatVid\GetThatVid.exe`. Test it, with the download workers running from the exe:
+`fetch_binaries.py` downloads the pinned ffmpeg and Deno (about 140 MB, once) into `packaging\bin`. The build makes `dist\GetThatVid\GetThatVid.exe`. Test it, with the download workers running from the exe:
 
 ```powershell
 .venv\Scripts\python -m pytest tests/integration --frozen-exe dist\GetThatVid\GetThatVid.exe

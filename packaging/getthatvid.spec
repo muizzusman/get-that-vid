@@ -1,14 +1,19 @@
 # PyInstaller recipe for the one-folder Windows build (sweep_01.md M6.1).
 #
+#     .venv\Scripts\python packaging\fetch_binaries.py
 #     .venv\Scripts\python -m PyInstaller --noconfirm packaging\getthatvid.spec
 #
 # The result is dist\GetThatVid\GetThatVid.exe with its files in _internal\.
-# M6.2 adds bin\ (ffmpeg, Deno) beside the exe, where core/binaries.py looks.
+# Beside the exe go bin\ (ffmpeg and Deno, where core/binaries.py looks) and
+# licenses\ (M6.2).
 #
 # One folder, not one file (F21): it starts faster, and self-extracting exes
 # are what antivirus programs like least. UPX stays off for the same reason.
 
+import re
+import shutil
 import sys
+from importlib import metadata
 from pathlib import Path, PurePath
 
 from PyInstaller.utils.hooks import copy_metadata
@@ -17,9 +22,13 @@ ROOT = Path(SPECPATH).parent
 PACKAGE = ROOT / "src" / "getthatvid"
 sys.path[:0] = [SPECPATH, str(ROOT / "src")]
 
+import fetch_binaries
 from resources import version_info, write_icon
 
 from getthatvid import APP_ID, APP_NAME, __version__
+
+if not fetch_binaries.up_to_date(fetch_binaries.PINNED, fetch_binaries.BIN):
+    raise SystemExit("ffmpeg and Deno are missing or old. Run: python packaging/fetch_binaries.py")
 
 # The Qt libraries and plugins the app uses. PyInstaller collects every plugin of
 # QtGui and QtNetwork, and those pull in QML, Quick and PDF. Anything not named
@@ -89,3 +98,36 @@ exe = EXE(
     version=version_info(__version__, name=APP_NAME, exe_name=f"{APP_ID}.exe"),
 )
 COLLECT(exe, a.binaries, a.datas, name=APP_ID, upx=False)
+
+
+# PyInstaller can only put files in _internal\, so these are copied afterwards.
+def copy_programs(target: Path) -> None:
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir()
+    for file in fetch_binaries.BIN.iterdir():
+        if file.suffix in {".exe", ".dll"}:
+            shutil.copy2(file, target)
+
+
+def copy_licenses(target: Path) -> None:
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(ROOT / "third_party", target)
+    shutil.copy2(ROOT / "LICENSE", target / f"{APP_ID}-LICENSE.txt")
+    shutil.copy2(Path(sys.base_prefix) / "LICENSE.txt", target / "Python-LICENSE.txt")
+    for file in fetch_binaries.BIN.glob("*.txt"):
+        shutil.copy2(file, target)
+    locked = (ROOT / "requirements" / "runtime.txt").read_text("utf-8")
+    for package in re.findall(r"^([\w.-]+)==", locked, re.MULTILINE):
+        if package in {"pyside6-essentials", "shiboken6"}:
+            continue  # used under the LGPL (third_party); they only carry the commercial text
+        texts = [
+            f for f in metadata.files(package) or [] if re.match("licen[sc]e|copying", f.name, re.I)
+        ]
+        if not texts:
+            raise SystemExit(f"No licence text found for {package}")
+        for text in texts:
+            shutil.copy2(text.locate(), target / f"{package}-{text.name}")
+
+
+copy_programs(Path(DISTPATH) / APP_ID / "bin")
+copy_licenses(Path(DISTPATH) / APP_ID / "licenses")

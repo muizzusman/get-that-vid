@@ -7,6 +7,8 @@ The same option makes the other tests in this folder run their workers from it.
 
 import ctypes
 import json
+import os
+import re
 import subprocess
 import sys
 import time
@@ -17,6 +19,7 @@ import pytest
 
 from getthatvid import APP_NAME, __version__
 from getthatvid.core import worker_client
+from getthatvid.core.output import VIDEO_ENCODERS
 
 TIMEOUT = 60
 
@@ -29,9 +32,14 @@ def exe(frozen_exe, monkeypatch) -> Path:
     return frozen_exe
 
 
-def run(*args) -> subprocess.CompletedProcess:
+def run(*args, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [str(a) for a in args], capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT
+        [str(a) for a in args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=TIMEOUT,
+        **kw,
     )
 
 
@@ -66,9 +74,36 @@ def test_version_details(exe):
     assert info["OriginalFilename"] == exe.name
 
 
+def test_ffmpeg_has_every_encoder_the_app_may_pick(exe):
+    listed = run(exe.parent / "bin" / "ffmpeg.exe", "-hide_banner", "-encoders").stdout
+    known = set(re.findall(r"^ [VA]\S{5} (\S+)", listed, re.MULTILINE))
+    video = {e.name for encoders in VIDEO_ENCODERS.values() for e in encoders}
+    assert video | {"aac", "libmp3lame", "libopus"} <= known
+
+
+def test_licenses_are_included(exe):
+    folder = exe.parent / "licenses"
+    names = {p.name for p in folder.iterdir()}
+    assert {"NOTICE.md", "GetThatVid-LICENSE.txt", "Python-LICENSE.txt", "LGPL-3.0.txt",
+            "ffmpeg-LICENSE.txt", "ffmpeg-README.txt", "deno-LICENSE.txt",
+            "yt-dlp-LICENSE"} <= names  # fmt: skip
+    # The source links in the notice are for the ffmpeg that is really inside.
+    commit = re.search(r"FFmpeg/commit/(\w+)", (folder / "ffmpeg-README.txt").read_text("utf-8"))
+    assert commit and commit.group() in (folder / "NOTICE.md").read_text("utf-8")
+
+
+def test_everything_is_found_on_a_pc_with_nothing_installed(exe):
+    windows = Path(os.environ["SYSTEMROOT"])
+    env = {**os.environ, "PATH": f"{windows / 'System32'};{windows}"}
+    result = run(exe, "--diagnose", env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count("[bundled]") == 3
+    assert "unknown version" not in result.stdout
+
+
 def test_diagnose_can_be_piped(exe):
     result = run(exe, "--diagnose")
-    assert result.returncode in (0, 1), result.stderr  # 1: ffmpeg or Deno isn't installed
+    assert result.returncode == 0, result.stderr
     assert __version__ in result.stdout and "yt-dlp-ejs" in result.stdout
     assert "not installed" not in result.stdout  # package versions were shipped too
 

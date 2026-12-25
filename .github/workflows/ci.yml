@@ -77,8 +77,8 @@ jobs:
           python -m pip install --require-hashes -r requirements/build.txt
           python -m pip install --no-deps -e .
 
-      - name: Install ffmpeg
-        run: choco install ffmpeg --no-progress -y
+      - name: Fetch ffmpeg and Deno
+        run: python packaging/fetch_binaries.py
 
       - name: PyInstaller
         run: python -m PyInstaller --noconfirm packaging/getthatvid.spec

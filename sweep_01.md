@@ -489,6 +489,12 @@ get-that-vid/
     - **Not checked yet:** a PC without Python (the M6 exit check, once there is an installer). For M7.1: a newer yt-dlp may import standard library modules this build left out.
 - **M6.2 Bundle ffmpeg and Deno** · M · *Fixes F01*
   - Do: `packaging/fetch_binaries.py` downloads pinned **GPL** ffmpeg (BtbN or gyan build) and Deno releases, checks their SHA-256 and puts them in `bin/`. Ship `third_party/` licence texts and a written offer for the ffmpeg source (a GPL requirement).
+  - **Result (2026-12-26):** the build has `bin\` (ffmpeg 9.1, ffprobe, Deno 2.9.10) and `licenses\` beside the exe. It is 412 MB unpacked, of which ffmpeg is about 235 MB and Deno 97 MB.
+    - **ffmpeg build:** Gyan's "full shared" release. ffmpeg and ffprobe share their DLLs (two separate full programs would be about 450 MB), it has every encoder in `core/output.py`, and versioned releases stay online, unlike BtbN's daily ones.
+    - **`fetch_binaries.py`** checks the SHA-256 before unpacking, does nothing when `packaging\bin` is current, and removes only files it put there. The spec refuses to build without them. Source checkouts use that folder too.
+    - **Tested from the exe:** with only Windows on `PATH`, `--diagnose` finds all three as `[bundled]`. The worker, conversion and YouTube tests pass with the bundled programs. CI's build job uses them instead of Chocolatey's ffmpeg.
+    - **Licences:** `third_party/NOTICE.md` lists what is included and has the written source offer. The texts of the Python packages are copied during the build, which stops if one is missing.
+    - **The offer is a promise:** for three years after each release, anyone may ask for the source of that ffmpeg build and its libraries through GitHub issues. Saving those sources with each release (M6.4) makes it easy to keep.
 - **M6.3 Installer (Inno Setup)** · M
   - Do: per-user install by default (no admin), Start-menu entry, optional desktop shortcut, optional `getthatvid://` link handler, an uninstaller that asks whether to keep user data, and a silent-install switch (used by the auto-updater).
 - **M6.4 Release build workflow** · M · pushing a `v*` tag builds, tests, packages, uploads `GetThatVid-Setup-x.y.z.exe` and `SHA256SUMS`, and drafts release notes from conventional commits.
@@ -553,7 +559,7 @@ get-that-vid/
 | M5.3 | Test suites | M | ☑ 2026-12-26 |
 | M5.4 | Manual QA script | S | ☑ 2026-12-26 |
 | M6.1 | PyInstaller one-folder build | M | ☑ 2026-12-26 |
-| M6.2 | Bundle ffmpeg and Deno | M | ☐ |
+| M6.2 | Bundle ffmpeg and Deno | M | ☑ 2026-12-26 |
 | M6.3 | Inno Setup installer | M | ☐ |
 | M6.4 | Release workflow | M | ☐ |
 | M7.1 | yt-dlp updater | M | ☐ |
