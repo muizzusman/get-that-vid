@@ -74,6 +74,14 @@ def youtube_dl(opts: dict[str, Any]) -> Any:
     opts = dict(opts)
     file = opts.pop(COOKIE_FILE_KEY, None)
     jar = load_cookie_file(file) if file else None
+    if location := opts.get("ffmpeg_location"):
+        # Clips and live recordings are downloaded by ffmpeg itself. When yt-dlp
+        # checks whether it can do that, it ignores the option and looks on PATH
+        # only (FFmpegFD.available), so the bundled ffmpeg would not count. Its own
+        # command line sets this too.
+        from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+
+        FFmpegPostProcessor._ffmpeg_location.set(location)
     ydl = yt_dlp.YoutubeDL(opts)  # type: ignore[arg-type]
     if jar is not None:
         for cookie in jar:
