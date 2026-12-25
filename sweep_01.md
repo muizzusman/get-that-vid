@@ -470,6 +470,10 @@ get-that-vid/
     - **Not checked yet:** the nightly run on GitHub itself, which can only start once the workflow is on `main`.
     - **Found on the way:** separate subtitle files aren't in a finished download's file list, so "delete file too" in History leaves them behind.
 - **M5.4 Manual QA script** · S · `docs/QA.md`, a checklist of about 40 flows run before every release (fresh Windows VM, no Python).
+  - **Result (2026-12-26):** `docs/QA.md` has 47 steps in nine groups, a look-and-feel pass (light and dark, at 100% and 150%, for M3's exit condition) and a sign-off list. Each step says what must be true to pass, and uses fixed test links that were checked to work.
+    - Every on-screen label in it was checked against the code. The crash step (H1, H2) plants a `crash.log`, so crash reports can be tested in a finished build; its lines were run as written.
+    - **Not run yet:** the checklist needs the installer (M6) and the updaters (M7), so its first full run is M8.3.
+    - F3 fails until "delete file too" also covers separate subtitle files (found in M5.3).
 
 ### M6 — Packaging
 **Goal:** one installer that works on a clean Windows 10/11 PC. **Exit:** on a fresh VM, install, download a 4K video with audio and subtitles, uninstall, and nothing is left behind except user data if the user chose to keep it.
@@ -540,7 +544,7 @@ get-that-vid/
 | M5.1 | Logging | S | ☑ 2026-12-09 |
 | M5.2 | Crash reporting | M | ☑ 2026-12-26 |
 | M5.3 | Test suites | M | ☑ 2026-12-26 |
-| M5.4 | Manual QA script | S | ☐ |
+| M5.4 | Manual QA script | S | ☑ 2026-12-26 |
 | M6.1 | PyInstaller one-folder build | M | ☐ |
 | M6.2 | Bundle ffmpeg and Deno | M | ☐ |
 | M6.3 | Inno Setup installer | M | ☐ |
