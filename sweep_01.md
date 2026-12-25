@@ -468,7 +468,7 @@ get-that-vid/
     - **YouTube** (`tests/integration/test_youtube.py`, 7 tests): 4K formats, a missing video, a channel, a 500-video playlist, a video download, MP3, and a clip with a subtitle file. They use "Me at the zoo" and the Blender channel.
     - **Nightly** (`.github/workflows/nightly.yml`): runs the YouTube tests at 03:17 UTC, or by hand. YouTube often asks CI machines to sign in; those tests are skipped instead of failing, and the run then shows a warning with the count.
     - **Not checked yet:** the nightly run on GitHub itself, which can only start once the workflow is on `main`.
-    - **Found on the way:** separate subtitle files aren't in a finished download's file list, so "delete file too" in History leaves them behind.
+    - **Found on the way, now fixed:** separate subtitle files weren't in a finished download's file list, so "delete file too" in History left them behind. The worker now lists them after the video. Open and Show in folder use only the video, so a moved video never opens its subtitles instead.
 - **M5.4 Manual QA script** · S · `docs/QA.md`, a checklist of about 40 flows run before every release (fresh Windows VM, no Python).
 
 ### M6 — Packaging

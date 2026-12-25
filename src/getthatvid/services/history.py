@@ -153,27 +153,33 @@ class History:
 
     @staticmethod
     def existing_files(entry: HistoryEntry) -> list[Path]:
-        """The entry's files that are still where they were saved."""
+        """The entry's files that are still where they were saved, subtitles included."""
         return [Path(f) for f in entry.files if Path(f).is_file()]
+
+    @staticmethod
+    def main_file(entry: HistoryEntry) -> Path | None:
+        """The video or audio file (always listed first), if it's still there."""
+        path = Path(entry.files[0]) if entry.files else None
+        return path if path is not None and path.is_file() else None
 
     def open_file(self, entry_id: int) -> Path:
         entry = self.get(entry_id)
-        files = self.existing_files(entry)
-        if not files:
+        path = self.main_file(entry)
+        if path is None:
             raise HistoryError(
                 f"“{entry.title}” isn't in its folder any more. It may have been moved or "
                 "deleted; you can download it again."
             )
-        self._open(files[0])
-        return files[0]
+        self._open(path)
+        return path
 
     def show_in_folder(self, entry_id: int) -> Path:
         """Select the file in Explorer; if it's gone, open the folder it was in."""
         entry = self.get(entry_id)
-        files = self.existing_files(entry)
-        if files:
-            self._reveal(files[0])
-            return files[0]
+        path = self.main_file(entry)
+        if path is not None:
+            self._reveal(path)
+            return path
         for f in entry.files:
             folder = Path(f).parent
             if folder.is_dir():

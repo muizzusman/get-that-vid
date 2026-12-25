@@ -300,9 +300,15 @@ def build_ytdlp_options(job: WorkerJob, events: EventWriter) -> dict[str, Any]:
 
 
 def _final_files(result: dict[str, Any]) -> list[str]:
-    files = [d["filepath"] for d in result.get("requested_downloads") or [] if d.get("filepath")]
+    """What the job made: the video or audio file first, then separate subtitle files."""
+    from getthatvid.core.subtitles import SAVED_KEY
+
+    done = result.get("requested_downloads") or []
+    files = [d["filepath"] for d in done if d.get("filepath")]
     if not files and result.get("filepath"):
         files = [result["filepath"]]
+    if files:  # subtitles alone aren't a finished download
+        files += [f for d in done or [result] for f in d.get(SAVED_KEY) or []]
     return [str(Path(f).resolve()) for f in files]
 
 

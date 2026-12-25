@@ -327,6 +327,18 @@ def test_one_finished_download_opens_its_file(notifier):
     assert opened == [f]
 
 
+def test_a_notification_never_opens_the_subtitles(notifier):
+    n, icon, _, opened, queue, f = notifier
+    srt = f.with_suffix(".en.srt")
+    srt.write_bytes(b"x")
+    n.model.rows[1].files = (str(f), str(srt))
+    done(n, 1)
+    n.flush()
+    f.unlink()
+    icon.messageClicked.emit()
+    assert opened == [] and queue == [1]
+
+
 def test_several_are_grouped(notifier):
     n, icon, _, _, queue, _ = notifier
     for jid in (1, 2, 4):

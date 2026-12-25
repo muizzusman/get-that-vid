@@ -101,8 +101,8 @@ def test_audio_only_as_mp3(tmp_path):
 
 @needs_ffmpeg
 def test_a_clip_with_subtitles_as_a_file(tmp_path):
-    _, (video,) = download(tmp_path, max_resolution=240, clip=ClipRange(5, 10),
-                           subtitles=("manual:en",), embed_subtitles=False)  # fmt: skip
+    _, (video, srt) = download(tmp_path, max_resolution=240, clip=ClipRange(5, 10),
+                               subtitles=("manual:en",), embed_subtitles=False)  # fmt: skip
     assert float(probe(video)["format"]["duration"]) == pytest.approx(5, abs=1)
-    (srt,) = tmp_path.glob("*.en.srt")
+    assert srt.name.endswith(".en.srt")
     assert "-->" in srt.read_text(encoding="utf-8")

@@ -195,6 +195,18 @@ def test_open_and_show_in_folder(qtbot, env):
     assert "isn't there any more" in env.messages[-1]
 
 
+def test_open_never_falls_back_to_the_subtitles(qtbot, env):
+    (a,) = add(env, 1)
+    video, srt = env.tmp / "Video 1.mp4", env.tmp / "Video 1.en.srt"
+    video.write_bytes(b"x")
+    srt.write_bytes(b"x")
+    env.fakes.worker(a).succeed(str(video), str(srt))
+    wait_state(qtbot, env, a, D)
+    video.unlink()
+    env.ctl.run(Action.OPEN, [a])
+    assert env.opened == [] and "isn't there any more" in env.messages[-1]
+
+
 def test_drag_order_reaches_the_scheduler(qtbot, env):
     env.scheduler.pause_all()  # keep everything waiting
     a, b, c = add(env, 1, 2, 3)

@@ -109,6 +109,18 @@ def test_open_file_opens_first_existing_file(history, calls, store, tmp_path):
     assert calls.opened == [tmp_path / "0-a.mp4"]
 
 
+def test_a_moved_video_isnt_replaced_by_its_subtitles(history, calls, store, tmp_path):
+    eid = finished(store, tmp_path, names=("a.mp4", "a.en.srt"))
+    (tmp_path / "0-a.mp4").unlink()
+    assert History.main_file(store.get_history(eid)) is None
+    with pytest.raises(HistoryError, match="isn't in its folder any more"):
+        history.open_file(eid)
+    assert history.show_in_folder(eid) == tmp_path  # the folder it was in
+    assert calls.opened == [tmp_path] and calls.revealed == []
+    history.delete([eid], delete_files=True)
+    assert calls.recycled == [tmp_path / "0-a.en.srt"]  # what's left still goes
+
+
 def test_open_missing_file_explains(history, calls, store, tmp_path):
     eid = finished(store, tmp_path, make=False)
     with pytest.raises(HistoryError, match="isn't in its folder any more"):
