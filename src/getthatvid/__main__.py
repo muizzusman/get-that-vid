@@ -1,7 +1,7 @@
 """Command-line entry point: ``python -m getthatvid`` or the ``getthatvid`` script.
 
-Qt is imported lazily so that non-GUI modes (``--version`` now, ``--worker``
-and ``--diagnose`` later) start fast and never load Qt.
+Qt is imported lazily so that non-GUI modes (``--version``, ``--worker`` and
+``--diagnose``) start fast and never load Qt.
 """
 
 from __future__ import annotations
@@ -10,6 +10,8 @@ import argparse
 import sys
 
 from getthatvid import APP_NAME, __version__
+
+PRINTING_OPTIONS = frozenset({"--diagnose", "--version", "--help", "-h"})
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,12 +28,22 @@ def build_parser() -> argparse.ArgumentParser:
         help=argparse.SUPPRESS,  # internal: one download per process (M1.8)
     )
     parser.add_argument(
+        "--check-build",
+        action="store_true",
+        help=argparse.SUPPRESS,  # internal: what a frozen build contains (M6.1)
+    )
+    parser.add_argument(
         "url", nargs="?", help="a YouTube link to open (handed to the running copy if there is one)"
     )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if sys.stdout is None and PRINTING_OPTIONS.intersection(argv):
+        from getthatvid import console
+
+        console.attach()  # the windowed exe has no output of its own (M6.1)
     args = build_parser().parse_args(argv)
 
     if args.worker:
@@ -43,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
         from getthatvid.diagnose import run
 
         return run()
+
+    if args.check_build:
+        from getthatvid.buildcheck import run as check_build
+
+        return check_build()
 
     from getthatvid.app import run_gui  # lazy: keeps Qt out of non-GUI paths
 

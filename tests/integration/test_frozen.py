@@ -1,0 +1,151 @@
+"""M6.1: the built exe. Skipped unless given one:
+
+    pytest tests/integration --frozen-exe dist\\GetThatVid\\GetThatVid.exe
+
+The same option makes the other tests in this folder run their workers from it.
+"""
+
+import ctypes
+import json
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+import pytest
+
+from getthatvid import APP_NAME, __version__
+from getthatvid.core import worker_client
+
+TIMEOUT = 60
+
+
+@pytest.fixture(autouse=True)
+def exe(frozen_exe, monkeypatch) -> Path:
+    if frozen_exe is None:
+        pytest.skip("needs a built app; pass --frozen-exe")
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)  # use the plugin that ships
+    return frozen_exe
+
+
+def run(*args) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [str(a) for a in args], capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT
+    )
+
+
+def test_workers_use_the_exe(exe):
+    assert worker_client.worker_command(Path("j.json")) == [str(exe), "--worker", "j.json"]
+
+
+def test_nothing_needed_was_trimmed(exe):
+    result = run(exe, "--check-build")
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["platform"] == "windows"
+    assert {"jpg", "jpeg", "png", "svg", "webp"} <= set(report["image_formats"])
+    assert report["https"] and report["icon"] and report["certificates"]
+    assert report["solver_scripts"], "yt-dlp-ejs scripts are missing (F01)"
+    assert report["missing_modules"] == []
+    source = Path(__file__).parents[2] / "src" / "getthatvid" / "ui" / "assets"
+    assert report["theme_images"] == sorted(p.name for p in source.glob("*.svg"))
+
+
+def test_unused_qt_is_left_out(exe):
+    names = {p.stem for p in exe.parent.rglob("*.dll")}
+    assert not names & {"Qt6Quick", "Qt6Qml", "Qt6Pdf", "Qt6VirtualKeyboard", "opengl32sw"}
+
+
+def test_version_details(exe):
+    script = "(Get-Item -LiteralPath $args[0]).VersionInfo | ConvertTo-Json"
+    result = run("powershell", "-NoProfile", "-Command", f"& {{ {script} }} '{exe}'")
+    info = json.loads(result.stdout)
+    assert info["ProductName"] == info["FileDescription"] == APP_NAME
+    assert info["ProductVersion"] == info["FileVersion"] == __version__
+    assert info["OriginalFilename"] == exe.name
+
+
+def test_diagnose_can_be_piped(exe):
+    result = run(exe, "--diagnose")
+    assert result.returncode in (0, 1), result.stderr  # 1: ffmpeg or Deno isn't installed
+    assert __version__ in result.stdout and "yt-dlp-ejs" in result.stdout
+    assert "not installed" not in result.stdout  # package versions were shipped too
+
+
+# CREATE_NO_WINDOW gives the process a real console that is just never shown.
+_READ_CONSOLE = """
+import ctypes, subprocess, sys
+from ctypes import wintypes
+subprocess.call({command!r})
+k32 = ctypes.WinDLL("kernel32")
+k32.CreateFileW.restype = wintypes.HANDLE
+out = k32.CreateFileW("CONOUT$", 0xC0000000, 3, None, 3, 0, None)
+text = ctypes.create_unicode_buffer(4001)
+k32.ReadConsoleOutputCharacterW(
+    wintypes.HANDLE(out), text, 4000, wintypes.DWORD(0), ctypes.byref(wintypes.DWORD())
+)
+sys.stdout.write(text.value)
+"""
+
+
+def test_text_goes_to_the_console_it_was_started_from(exe):
+    result = subprocess.run(
+        [sys.executable, "-c", _READ_CONSOLE.format(command=[str(exe), "--version"])],
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert f"{APP_NAME} {__version__}" in result.stdout, result.stderr
+
+
+def test_diagnose_without_a_console_writes_a_file(exe, isolated_app_home):
+    code = f"import subprocess; subprocess.call({[str(exe), '--diagnose']!r})"
+    # Not the venv's python.exe: that is a launcher, and Windows gives the real
+    # Python it starts a new console.
+    python = getattr(sys, "_base_executable", sys.executable)
+    subprocess.run(
+        [python, "-c", code],
+        timeout=TIMEOUT,
+        check=True,
+        creationflags=subprocess.DETACHED_PROCESS,
+    )
+    report = (isolated_app_home / "logs" / "diagnose.txt").read_text("utf-8")
+    assert __version__ in report and "ffmpeg" in report
+
+
+def _window_titles(pid: int) -> list[str]:
+    user32 = ctypes.WinDLL("user32")
+    titles = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(wintypes.HWND(hwnd)):
+            text = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(wintypes.HWND(hwnd), text, 256)
+            titles.append(text.value)
+        return True
+
+    user32.EnumWindows(visit, 0)
+    return titles
+
+
+def test_window_opens_without_errors(exe, isolated_app_home):
+    app = subprocess.Popen([str(exe)])
+    try:
+        deadline = time.monotonic() + TIMEOUT
+        while not any(APP_NAME in t for t in _window_titles(app.pid)):
+            assert app.poll() is None, "the app closed by itself"
+            assert time.monotonic() < deadline, "no window appeared"
+            time.sleep(0.2)
+        time.sleep(1)  # let late warnings arrive
+        assert app.poll() is None
+    finally:
+        app.kill()
+        app.wait(10)
+    log = "".join(p.read_text("utf-8") for p in (isolated_app_home / "logs").glob("*.log"))
+    assert "starting" in log and "frozen" in log
+    assert not [line for line in log.splitlines() if "ERROR" in line or "CRITICAL" in line]

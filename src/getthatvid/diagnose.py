@@ -1,10 +1,13 @@
 """``getthatvid --diagnose``: print versions and paths for bug reports.
 
-No Qt imports: this must work even when the GUI can't start.
+No Qt imports: this must work even when the GUI can't start. The installed exe
+prints to the console it was started from (console.py); with none, for example
+from a shortcut, the report goes to ``logs\\diagnose.txt`` instead.
 """
 
 from __future__ import annotations
 
+import io
 import platform
 import sys
 from importlib import metadata
@@ -49,8 +52,19 @@ def collect(binaries: Binaries | None = None) -> tuple[list[tuple[str, str]], li
     return rows, binaries.problems()
 
 
-def run(out: TextIO = sys.stdout) -> int:
+def run(out: TextIO | None = None) -> int:
     """Print the report. Returns 0 if everything needed was found, else 1."""
+    out = out or sys.stdout
+    if out is None:  # the windowed exe, started without a console
+        target = app_paths().ensure().logs_dir / "diagnose.txt"
+        with target.open("w", encoding="utf-8") as file:
+            return _report(file)
+    if isinstance(out, io.TextIOWrapper):
+        out.reconfigure(errors="replace")  # a redirect may not know every letter in a path
+    return _report(out)
+
+
+def _report(out: TextIO) -> int:
     rows, problems = collect()
     width = max(len(label) for label, _ in rows)
     for label, value in rows:

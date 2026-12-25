@@ -480,6 +480,13 @@ get-that-vid/
 
 - **M6.1 PyInstaller one-folder build** · M · *Fixes F21* · a `.spec` file, Qt plugins trimmed to only what's used, version info resource, icon, and the `--worker` mode tested from the frozen exe.
   - A windowed (no-console) exe has `sys.stdout = None`, so `--diagnose` must attach to the parent console (`AttachConsole(ATTACH_PARENT_PROCESS)`) or fall back to writing `logs\diagnose.txt`. The GUI's "Copy diagnostics" (M3.9) reuses `diagnose.collect()`.
+  - **Result (2026-12-26):** `python -m PyInstaller --noconfirm packaging\getthatvid.spec` makes `dist\GetThatVid\`, 81 MB before ffmpeg and Deno.
+    - **Tested from the exe:** `pytest tests/integration --frozen-exe <exe>` runs every worker test from the built app, and `test_frozen.py` checks the window, version details, console output and that nothing needed was trimmed (it asks the exe with the hidden `--check-build`). The YouTube tests pass from the exe too. CI builds the app and runs the offline ones on every PR, in its own job.
+    - **Qt:** only five Qt libraries and six plugins ship. The lists are at the top of the spec; a new Qt feature may need a line there.
+    - **Found on the way:** PyInstaller also collects DLLs from other programs on the build PC's `PATH` (here Git's OpenSSL and Java's C runtime). The spec now ships only Python's and its packages' own.
+    - **Printing:** `--diagnose`, `--version` and `--help` use the console the exe was started from (`console.py`), and `--diagnose` writes `logs\diagnose.txt` when there is none. The GUI never attaches to a console.
+    - The icon and version details are made during the build from `app-icon.svg` and `_version.py`, so M8.2 only has to replace the SVG.
+    - **Not checked yet:** a PC without Python (the M6 exit check, once there is an installer). For M7.1: a newer yt-dlp may import standard library modules this build left out.
 - **M6.2 Bundle ffmpeg and Deno** · M · *Fixes F01*
   - Do: `packaging/fetch_binaries.py` downloads pinned **GPL** ffmpeg (BtbN or gyan build) and Deno releases, checks their SHA-256 and puts them in `bin/`. Ship `third_party/` licence texts and a written offer for the ffmpeg source (a GPL requirement).
 - **M6.3 Installer (Inno Setup)** · M
@@ -545,7 +552,7 @@ get-that-vid/
 | M5.2 | Crash reporting | M | ☑ 2026-12-26 |
 | M5.3 | Test suites | M | ☑ 2026-12-26 |
 | M5.4 | Manual QA script | S | ☑ 2026-12-26 |
-| M6.1 | PyInstaller one-folder build | M | ☐ |
+| M6.1 | PyInstaller one-folder build | M | ☑ 2026-12-26 |
 | M6.2 | Bundle ffmpeg and Deno | M | ☐ |
 | M6.3 | Inno Setup installer | M | ☐ |
 | M6.4 | Release workflow | M | ☐ |
