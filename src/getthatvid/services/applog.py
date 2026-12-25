@@ -5,7 +5,9 @@
   lines kept in memory for the log viewer and "Copy diagnostics".
 * ``JobLogs`` keeps a short log per job from the scheduler's events: state
   changes, yt-dlp warnings and errors, and the full error detail when a job
-  fails. Each line also goes to the app log.
+  fails. Each line also goes to the app log with structured fields
+  (``[job=12 video=dQw4w9WgXcQ state=failed code=NETWORK]``, M5.1), so one
+  job's story can be pulled out of app.log with a search.
 * ``diagnostics_report()`` builds the text "Copy diagnostics" puts on the
   clipboard: versions and programs, settings with private data scrubbed, and
   the last 200 log lines.
@@ -21,7 +23,7 @@ import os
 import re
 import threading
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -42,6 +44,41 @@ log = logging.getLogger(__name__)
 job_log = logging.getLogger(f"{ROOT_LOGGER}.jobs")
 
 
+# --- structured fields ----------------------------------------------------------------
+
+
+def format_fields(fields: Mapping[str, Any]) -> str:
+    """``job=12 video=abc title="Two words"``: None values are left out, values
+    with spaces, quotes or ``=`` are quoted."""
+    parts = []
+    for key, value in fields.items():
+        if value is None or value == "":
+            continue
+        text = str(value)
+        if any(c in text for c in ' "=[]') or "\n" in text:
+            text = '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ") + '"'
+        parts.append(f"{key}={text}")
+    return " ".join(parts)
+
+
+class FieldsFormatter(logging.Formatter):
+    """Adds a record's ``fields`` (from ``extra={"fields": {...}}``) after the
+    message, before any traceback: ``message  [job=12 video=abc]``."""
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        text = super().formatMessage(record)
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, Mapping):
+            shown = format_fields(fields)
+            if shown:
+                text = f"{text}  [{shown}]"
+        return text
+
+
+def _formatter() -> logging.Formatter:
+    return FieldsFormatter(FORMAT, DATE_FORMAT)
+
+
 class MemoryLog(logging.Handler):
     """Keeps the last *capacity* formatted lines. Thread-safe."""
 
@@ -50,7 +87,7 @@ class MemoryLog(logging.Handler):
         self._lines: deque[tuple[int, str]] = deque(maxlen=capacity)
         self._guard = threading.Lock()
         self.count = 0  # lines ever added: the viewer refreshes when it changes
-        self.setFormatter(logging.Formatter(FORMAT, DATE_FORMAT))
+        self.setFormatter(_formatter())
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -92,7 +129,7 @@ def setup_logging(
         except OSError as exc:
             log.warning("Can't write the log file in %s: %s", logs_dir, exc)
         else:
-            file.setFormatter(logging.Formatter(FORMAT, DATE_FORMAT))
+            file.setFormatter(_formatter())
             file._getthatvid = True  # type: ignore[attr-defined]
             root.addHandler(file)
     root.propagate = False
@@ -102,6 +139,23 @@ def setup_logging(
 
 def set_level(level: str) -> None:
     logging.getLogger(ROOT_LOGGER).setLevel(getattr(logging, str(level).upper(), logging.INFO))
+
+
+def startup_fields(qt_version: str | None = None) -> dict[str, Any]:
+    """What the first line of each session says: versions and how it runs."""
+    import platform
+    import sys
+
+    from getthatvid import __version__
+
+    return {
+        "version": __version__,
+        "python": platform.python_version(),
+        "qt": qt_version,
+        "os": platform.platform(terse=True),
+        "build": "frozen" if getattr(sys, "frozen", False) else "source",
+        "pid": os.getpid(),
+    }
 
 
 # --- per-job logs ---------------------------------------------------------------------
@@ -129,32 +183,82 @@ _LEVELS = {"debug": logging.DEBUG, "info": logging.INFO, "warning": logging.WARN
            "error": logging.ERROR}  # fmt: skip
 
 
+Describe = Callable[[int], Mapping[str, Any]]
+"""``describe(job_id)``: fields that don't change for a job, such as
+``{"video": "dQw4w9WgXcQ", "playlist": "PL..."}``. Asked once per job."""
+
+
 class JobLogs:
     """A short log per job, fed with the scheduler's ``(job_id, kind, data)``
-    events. Thread-safe, so it can listen on the scheduler's threads."""
+    events. Thread-safe, so it can listen on the scheduler's threads.
 
-    def __init__(self, capacity: int = JOB_LINES) -> None:
+    Every line also goes to the app log as ``job N: message`` with structured
+    fields: the job, what *describe* says about it, and the event's own
+    (state, error code, retry delay). Phase changes ("download", "merge",
+    "convert"...) go to the app log only, at debug level."""
+
+    def __init__(self, capacity: int = JOB_LINES, describe: Describe | None = None) -> None:
         self.capacity = capacity
+        self._describe = describe
+        self._about: dict[int, dict[str, Any]] = {}
         self._logs: dict[int, deque[JobLine]] = {}
         self._last_state: dict[int, str] = {}
+        self._last_phase: dict[int, str] = {}
         self._guard = threading.Lock()
         self.count = 0
 
-    def add(self, job_id: int, level: str, message: str) -> None:
+    def add(self, job_id: int, level: str, message: str, **fields: Any) -> None:
         level = level if level in _LEVELS else "info"
         with self._guard:
             lines = self._logs.setdefault(job_id, deque(maxlen=self.capacity))
             lines.append(JobLine(datetime.now(), level, message))
             self.count += 1
-        job_log.log(_LEVELS[level], "job %d: %s", job_id, message)
+        self._to_app_log(job_id, _LEVELS[level], message, fields)
+
+    def fields(self, job_id: int) -> dict[str, Any]:
+        """``{"job": id, ...describe(id)}``, cached per job."""
+        with self._guard:
+            about = self._about.get(job_id)
+        if about is None:
+            about = {}
+            if self._describe is not None:
+                try:
+                    about = dict(self._describe(job_id) or {})
+                except Exception as exc:  # a log line must never break the app
+                    log.debug("Can't describe job %d: %s", job_id, exc)
+                    about = {}
+            if about:
+                with self._guard:
+                    self._about[job_id] = about
+        return {"job": job_id, **about}
+
+    def _to_app_log(self, job_id: int, level: int, message: str, fields: dict[str, Any]) -> None:
+        if job_log.isEnabledFor(level):
+            extra = {"fields": {**self.fields(job_id), **fields}}
+            job_log.log(level, "job %d: %s", job_id, message, extra=extra)
 
     def on_event(self, job_id: int, kind: str, data: dict[str, Any]) -> None:
         if kind == "log":
             message = str(data.get("message") or "").strip()
             if message:
-                self.add(job_id, str(data.get("level") or "info"), message)
+                self.add(job_id, str(data.get("level") or "info"), message, event="ytdlp")
         elif kind == "state":
             self._state(job_id, data)
+        elif kind == "progress":
+            self._phase(job_id, data)
+        elif kind == "history":
+            self._to_app_log(job_id, logging.DEBUG, "Saved to history",
+                             {"history": data.get("entry_id")})  # fmt: skip
+
+    def _phase(self, job_id: int, data: dict[str, Any]) -> None:
+        phase = str(data.get("phase") or "")
+        if not phase:
+            return
+        with self._guard:
+            same = self._last_phase.get(job_id) == phase
+            self._last_phase[job_id] = phase
+        if not same:
+            self._to_app_log(job_id, logging.DEBUG, f"Phase: {phase}", {"phase": phase})
 
     def _state(self, job_id: int, data: dict[str, Any]) -> None:
         state = str(data.get("state") or "")  # JobState is a StrEnum
@@ -163,18 +267,21 @@ class JobLogs:
         with self._guard:
             same = self._last_state.get(job_id) == state and error is None
             self._last_state[job_id] = state
+            self._last_phase.pop(job_id, None)
         if same:
             return
         if error is not None:
             title, detail = _error_parts(error)
+            fields = {"state": state, "code": _error_code(error)}
             if retry_in is not None:
-                self.add(job_id, "warning", f"{title}. Trying again in {retry_in:.0f} s")
+                fields["retry_in"] = f"{retry_in:.0f}s"
+                self.add(job_id, "warning", f"{title}. Trying again in {retry_in:.0f} s", **fields)
             else:
-                self.add(job_id, "error", f"{STATE_TEXT.get(state, state)}: {title}")
+                self.add(job_id, "error", f"{STATE_TEXT.get(state, state)}: {title}", **fields)
             if detail:
-                self.add(job_id, "error" if retry_in is None else "warning", detail)
+                self.add(job_id, "error" if retry_in is None else "warning", detail, **fields)
             return
-        self.add(job_id, "info", STATE_TEXT.get(state, state))
+        self.add(job_id, "info", STATE_TEXT.get(state, state), state=state)
 
     def lines(self, job_id: int, min_level: int = logging.NOTSET) -> list[str]:
         with self._guard:
@@ -190,6 +297,8 @@ class JobLogs:
             for jid in job_ids:
                 self._logs.pop(jid, None)
                 self._last_state.pop(jid, None)
+                self._last_phase.pop(jid, None)
+                self._about.pop(jid, None)
 
 
 def _error_parts(error: Any) -> tuple[str, str]:
@@ -198,6 +307,11 @@ def _error_parts(error: Any) -> tuple[str, str]:
     title = str(get("title", "") or "Something went wrong")
     detail = str(get("detail", "") or get("message", "") or "").strip()
     return title, detail
+
+
+def _error_code(error: Any) -> str | None:
+    code = error.get("code") if isinstance(error, dict) else getattr(error, "code", None)
+    return str(getattr(code, "value", code)) if code else None
 
 
 # --- scrubbing and the diagnostics report ---------------------------------------------
@@ -293,11 +407,14 @@ def diagnostics_report(
 
 __all__ = [
     "DIAGNOSTIC_LINES",
+    "FieldsFormatter",
     "JobLogs",
     "MemoryLog",
     "Scrubber",
     "diagnostics_report",
+    "format_fields",
     "scrub_settings",
     "set_level",
     "setup_logging",
+    "startup_fields",
 ]

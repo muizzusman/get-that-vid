@@ -374,7 +374,7 @@ get-that-vid/
 - **M3.9 Log viewer and diagnostics** · S · *Fixes F18*
   - Do: a log viewer per job and for the whole app. "Copy diagnostics" collects versions, settings with private data scrubbed, and the last 200 log lines.
   - **Result (2026-12-07):**
-    - **App log** (`services/applog.py`): the "getthatvid" logger writes `logspp.log` (rotating, 5 files of 2 MB) and keeps the last 5,000 lines in memory. "Log detail" in Settings now takes effect at once. M5.1 still owns crash logging and anything more around log files.
+    - **App log** (`services/applog.py`): the "getthatvid" logger writes `logs\app.log` (rotating, 5 files of 2 MB) and keeps the last 5,000 lines in memory. "Log detail" in Settings now takes effect at once. M5.1 still owns crash logging and anything more around log files.
     - **Job logs:** each download keeps its own short log, built from the scheduler's events: started, paused, finished, yt-dlp's warnings and errors, and the full error text when it fails or waits to retry. Every line also goes to the app log as "job N: …". For a job that failed before a restart, the saved error is shown instead.
     - **Viewer** (`ui/log_viewer.py`): one dialog for the app log (Ctrl+Shift+L, or Settings > Advanced > View log) and one per job ("Show log" in a queue row's menu). It has a "warnings and errors" filter, a find box, Copy, and Open log folder, and it refreshes while open. Opened from Settings, it sits above that dialog, so the modal dialog doesn't block it.
     - **Copy diagnostics** (in the viewer and in Settings > Advanced): versions and programs from `diagnose.collect()`, the settings, and the last 200 log lines. Private data is hidden: the home folder becomes `%USERPROFILE%`, the user name becomes `<user>`, the cookies file shows only whether it's set, and settings this version doesn't know show as `<hidden>`.
@@ -442,6 +442,15 @@ get-that-vid/
 **Goal:** problems are seen, reported and reproducible. **Exit:** test suite green in CI; a crash in a test build shows up in Sentry with no personal data.
 
 - **M5.1 Logging** · S · rotating file logs in `logs/` (5 × 2MB), with structured fields per job.
+  - **Result (2026-12-09):** the rotating `logs\app.log` (5 × 2 MB) came with M3.9; this adds the structured fields and crash logging.
+    - **Structured fields:** a line can carry `extra={"fields": {...}}`, written after the message (and before any traceback) as `[job=12 video=dQw4w9WgXcQ state=failed code=NETWORK]`. Values with spaces or quotes are quoted. `format_fields` and `FieldsFormatter` in `services/applog.py`.
+    - **Per job:** every app log line about a job carries `job`, `video` and `playlist` (looked up once per job from the store), plus the event's own fields: `state`, `code`, `retry_in`, or `event=ytdlp` for yt-dlp's warnings. Phase changes (download, merge, convert…) go to the app log at debug level only, so the per-job viewer stays short. Searching app.log for `job=12` gives one job's whole story.
+    - **Startup line:** each session starts with version, Python, Qt, Windows version, source or frozen build, and process ID.
+    - **Crash logging** (`services/crashlog.py`): unhandled errors on the main thread (including in Qt slots) and on other threads are logged as CRITICAL with their traceback, and the earlier hooks still run. Hard crashes that Python can't catch go to `logs\crash.log` through `faulthandler`; at the next start that file is copied into the app log ("The last session crashed:") and emptied, so "Copy diagnostics" carries it.
+    - **Qt's own messages** (`ui/qt_log.py`) go to the "getthatvid.qt" logger, since a windowed exe has no console for them.
+    - **Workers** turn on `faulthandler` on their stderr, whose last lines already become the error detail of a failed job.
+    - 14 new tests in `test_applog.py`, `test_crashlog.py` (including a real access violation in a child process) and `test_ui_qt_log.py`.
+    - Checked in the real app with a temporary `GETTHATVID_HOME`: the startup line had its fields, and a planted crash.log was copied into app.log and emptied.
 - **M5.2 Crash reporting (opt-in)** · M · Sentry SDK, initialised only after consent. Strips usernames from paths, URLs and video IDs. Covers unhandled exceptions in Qt and in workers, and errors classed as `UNKNOWN`. Uses the Sentry free tier (D22): the DSN comes from the `SENTRY_DSN` CI secret at build time, and an empty DSN means off. No other telemetry (D25). **You need to:** create the Sentry project and add the secret before M6.4.
 - **M5.3 Tests** · M · `tests/unit` (core, store, scheduler with a fake worker), `tests/ui` with pytest-qt smoke tests, and `tests/integration` (marked `network`, run in nightly CI against a short list of stable public test videos).
 - **M5.4 Manual QA script** · S · `docs/QA.md`, a checklist of about 40 flows run before every release (fresh Windows VM, no Python).
@@ -512,7 +521,7 @@ get-that-vid/
 | M4.3 | Browser cookies | M | ☑ 2026-12-08 |
 | M4.4 | Live and premieres | S | ☑ 2026-12-09 |
 | M4.5 | Disk space check | S | ☑ 2026-12-09 |
-| M5.1 | Logging | S | ☐ |
+| M5.1 | Logging | S | ☑ 2026-12-09 |
 | M5.2 | Crash reporting | M | ☐ |
 | M5.3 | Test suites | M | ☐ |
 | M5.4 | Manual QA script | S | ☐ |

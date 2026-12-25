@@ -154,3 +154,83 @@ def test_diagnostics_report_has_all_sections_and_only_the_last_lines():
     assert "jane" not in text.lower()
     empty = diagnostics_report([("a", "b")], [], {}, [], scrub)
     assert "(the log is empty)" in empty
+
+
+# --- structured fields (M5.1) -------------------------------------------------------
+
+
+def test_format_fields_quotes_only_when_needed_and_skips_empty():
+    from getthatvid.services.applog import format_fields
+
+    text = format_fields({"job": 3, "video": "abc", "title": 'Two "words"', "none": None,
+                          "empty": "", "line": "a\nb"})  # fmt: skip
+    assert text == 'job=3 video=abc title="Two \\"words\\"" line="a b"'
+
+
+def test_fields_go_after_the_message_and_before_the_traceback(app_logger):
+    mem = setup_logging(None, "INFO")
+    logger = logging.getLogger("getthatvid.test")
+    try:
+        raise ValueError("boom")
+    except ValueError:
+        logger.error("broke", exc_info=True, extra={"fields": {"job": 4}})
+    logger.info("plain")
+    lines = mem.lines()
+    assert lines[0].endswith("broke  [job=4]")
+    assert lines[1] == "Traceback (most recent call last):"
+    assert lines[-1].endswith("plain")
+
+
+def test_job_lines_in_the_app_log_carry_the_job_fields(app_logger):
+    mem = setup_logging(None, "DEBUG")
+    asked = []
+
+    def describe(job_id):
+        asked.append(job_id)
+        return {"video": "dQw4w9WgXcQ", "playlist": None}
+
+    jobs = JobLogs(describe=describe)
+    jobs.on_event(5, "state", {"state": "running", "error": None})
+    jobs.on_event(5, "progress", {"phase": "download"})
+    jobs.on_event(5, "progress", {"phase": "download"})  # same phase: once only
+    jobs.on_event(5, "progress", {"phase": "merge"})
+    jobs.on_event(5, "log", {"level": "warning", "message": "slow"})
+    error = ErrorInfo.from_dict({"code": ErrorCode.NETWORK.value})
+    jobs.on_event(5, "state", {"state": "queued", "error": error, "retry_in": 12.4})
+    lines = [line for line in mem.lines() if "job 5:" in line]
+    assert lines[0].endswith("job 5: Started  [job=5 video=dQw4w9WgXcQ state=running]")
+    assert [line for line in lines if "Phase" in line] == [
+        lines[1],
+        lines[2],
+    ] and "phase=merge" in lines[2]
+    assert lines[3].endswith("slow  [job=5 video=dQw4w9WgXcQ event=ytdlp]")
+    assert "state=queued code=NETWORK retry_in=12s" in lines[4]
+    assert asked == [5]  # described once, then cached
+    # phases stay out of the job's own log
+    assert not any("Phase" in line for line in jobs.lines(5))
+
+    jobs.forget([5])
+    jobs.on_event(5, "state", {"state": "running", "error": None})
+    assert asked == [5, 5]
+
+
+def test_a_failing_describe_never_breaks_logging(app_logger):
+    mem = setup_logging(None, "INFO")
+
+    def describe(job_id):
+        raise RuntimeError("store closed")
+
+    jobs = JobLogs(describe=describe)
+    jobs.add(9, "info", "hello")
+    assert mem.lines()[-1].endswith("job 9: hello  [job=9]")
+
+
+def test_startup_fields_name_the_versions():
+    from getthatvid import __version__
+    from getthatvid.services.applog import startup_fields
+
+    fields = startup_fields("6.9.0")
+    assert fields["version"] == __version__
+    assert fields["qt"] == "6.9.0"
+    assert fields["build"] == "source"
+    assert fields["python"] and fields["os"] and fields["pid"]
