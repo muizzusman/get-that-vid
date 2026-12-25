@@ -22,7 +22,7 @@ from getthatvid.core.output import (
 from getthatvid.core.postprocess import ytdlp_output_options
 from getthatvid.core.selector import build_selection, choose_formats
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 V = "LXb3EKWsInQ"
 NVENC = VIDEO_ENCODERS[VideoCodec.H264][0]
 

@@ -1,0 +1,56 @@
+name: Nightly
+
+# The tests that talk to YouTube (tests/integration/test_youtube.py). They tell
+# us when YouTube changed something, so they don't block pull requests.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  youtube:
+    name: YouTube
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements/dev.txt
+
+      - name: Install dependencies (hashed lock)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements/dev.txt
+          python -m pip install --no-deps -e .
+
+      # Deno solves YouTube's JavaScript challenges; without it 4K is missing.
+      - name: Install ffmpeg and Deno
+        run: choco install ffmpeg deno --no-progress -y
+
+      - name: Pytest (YouTube)
+        run: python -m pytest tests/integration/test_youtube.py --network -v --junitxml=youtube.xml
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      # YouTube often asks CI machines to sign in. Those tests are skipped, so a
+      # green run could mean nothing was tested: say so.
+      - name: Say what was skipped
+        if: always()
+        run: |
+          if (-not (Test-Path youtube.xml)) { exit 0 }
+          $suite = ([xml](Get-Content youtube.xml -Raw)).testsuites.testsuite
+          $line = "$($suite.tests) tests: $($suite.failures) failed, $($suite.errors) errors, $($suite.skipped) skipped"
+          "YouTube tests: $line" >> $env:GITHUB_STEP_SUMMARY
+          if ([int]$suite.skipped -gt 0) { Write-Output "::warning::YouTube tests: $line" }

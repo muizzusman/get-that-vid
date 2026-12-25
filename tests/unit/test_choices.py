@@ -25,7 +25,7 @@ from getthatvid.core.jobspec import (
 from getthatvid.core.models import VideoInfo
 from getthatvid.core.options import SubtitleKind, VideoOptions, build_options
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 P = Preset
 
 

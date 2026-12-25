@@ -29,7 +29,9 @@ Lint and test:
 .venv\Scripts\python -m pytest
 ```
 
-Tests that talk to YouTube are skipped by default. Run them with:
+The tests are in `tests/unit` (rules and services), `tests/ui` (Qt, without visible windows) and `tests/integration` (real worker processes and ffmpeg). To save time, run the three folders at once in separate terminals.
+
+Tests that talk to YouTube are skipped by default; CI runs them every night. Run them with:
 
 ```powershell
 .venv\Scripts\python -m pytest --network

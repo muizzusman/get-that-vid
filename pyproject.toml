@@ -69,7 +69,7 @@ where = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py313"
-src = ["src", "tests"]
+src = ["src", "tests", "tests/unit", "tests/ui", "tests/integration"]
 extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
@@ -89,7 +89,7 @@ allowed-confusables = ["⧸", "：", "？", "＂", "＜", "＞", "｜", "＊", "
 
 [tool.ruff.lint.per-file-ignores]
 # Wide one-row-per-case URL table reads better unwrapped.
-"tests/test_urls.py" = ["E501"]
+"tests/unit/test_urls.py" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["getthatvid"]
@@ -100,6 +100,10 @@ known-first-party = ["getthatvid"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/unit: rules and services, with fakes. tests/ui: Qt, offscreen.
+# tests/integration: real worker processes, ffmpeg and, with --network, YouTube.
+# Helpers are shared between them (localyt.py, the fake worker in test_scheduler.py).
+pythonpath = ["tests", "tests/unit", "tests/ui", "tests/integration"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
     "network: needs internet access and talks to YouTube (skipped in normal CI)",

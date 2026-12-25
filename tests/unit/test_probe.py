@@ -1,7 +1,6 @@
 """M1.3: metadata fetch, with yt-dlp faked (offline) plus real network checks."""
 
 import threading
-import time
 from typing import ClassVar
 
 import pytest
@@ -251,35 +250,6 @@ def test_non_playlist_result_rejected_and_closed(fake_ydl):
     with pytest.raises(ProbeError, match="didn't return a playlist"):
         list_playlist(f"https://www.youtube.com/playlist?list={PL}")
     assert fake_ydl.instances[0].exited
-
-
-# --- real YouTube (run with: pytest --network) --------------------------------
-
-BIG_PLAYLIST = "https://www.youtube.com/playlist?list=UUSMOQeBJ2RAnuFungnQOxLg"  # Blender uploads
-TEST_VIDEO = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"  # Big Buck Bunny 4K, Blender
-
-
-@pytest.mark.network
-def test_network_probe_real_video():
-    from getthatvid.core.binaries import find_binaries
-
-    info = probe_video(TEST_VIDEO, base_opts=find_binaries().ytdlp_options())
-    assert info.id == "aqz-KE-bpKQ"
-    assert info.duration and info.duration > 60
-    heights = {f.get("height") for f in info.raw["formats"] if f.get("height")}
-    assert max(heights) >= 2160  # JS challenges solved: 4K formats present
-
-
-@pytest.mark.network
-@pytest.mark.slow
-def test_network_500_video_playlist_lists_in_under_5s():
-    start = time.perf_counter()
-    with list_playlist(BIG_PLAYLIST, limit=500) as listing:
-        entries = list(listing)
-    elapsed = time.perf_counter() - start
-    assert len(entries) == 500
-    assert len({e.id for e in entries}) == 500
-    assert elapsed < 5, f"took {elapsed:.1f}s"
 
 
 def test_shorts_link_keeps_short_flag_through_probe(fake_ydl):

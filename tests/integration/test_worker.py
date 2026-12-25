@@ -2,8 +2,8 @@
 
 The end-to-end tests run real worker processes. Offline ones download from a
 local HTTP server (with Range support and optional throttling) using a
-pre-probed info dict, so killing and resuming is tested without YouTube. The
-``network`` test does the same against a real 19-second YouTube video.
+pre-probed info dict, so killing and resuming is tested without YouTube
+(test_youtube.py has the real thing).
 """
 
 import json
@@ -25,7 +25,7 @@ from getthatvid.core.worker import (
     progress_fields,
 )
 from getthatvid.core.worker_client import JobObject, WorkerProcess, worker_command
-from localyt import BINS, FFMPEG, VID, Media, make_info, needs_ffmpeg
+from localyt import FFMPEG, VID, Media, make_info, needs_ffmpeg
 
 # --- protocol pieces ----------------------------------------------------------------
 
@@ -249,22 +249,3 @@ def test_cancel_by_closing_stdin(server, media, tmp_path):
                 w.cancel()
         code = w.wait(30)
     assert code == 3 and events[-1]["event"] == "cancelled"
-
-
-# --- the real thing ------------------------------------------------------------------
-
-
-@pytest.mark.network
-@needs_ffmpeg
-def test_real_worker_on_short_youtube_video(tmp_path):
-    spec = JobSpec(video_id="jNQXAC9IVRw", title="Me at the zoo", max_resolution=240)
-    job = WorkerJob(spec, build_name(spec, tmp_path), ytdlp_options=BINS.ytdlp_options())
-    events, code = _run(job, tmp_path)
-    assert code == 0, events
-    phases = [e["phase"] for e in events if e["event"] == "progress"]
-    order = [p for i, p in enumerate(phases) if i == 0 or phases[i - 1] != p]
-    assert order == [
-        "probing", "downloading_video", "downloading_audio", "merging", "converting",
-        "embedding", "done",
-    ]  # fmt: skip
-    assert Path(events[-1]["files"][0]).name == "Me at the zoo [jNQXAC9IVRw].mp4"

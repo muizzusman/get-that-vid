@@ -1,4 +1,4 @@
-"""M0.2 smoke tests: the package imports, the CLI works, the window opens."""
+"""M0.2 smoke tests: the package imports, the CLI works."""
 
 import re
 
@@ -34,16 +34,3 @@ def test_cli_version_does_not_import_qt():
     )
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-
-
-def test_main_window_opens(qtbot):
-    from getthatvid.app import MainWindow, create_app
-
-    app = create_app()
-    window = MainWindow()
-    qtbot.addWidget(window)
-    window.show()
-    qtbot.waitExposed(window)
-
-    assert window.windowTitle() == "Get That Vid"
-    assert app.applicationVersion() == getthatvid.__version__

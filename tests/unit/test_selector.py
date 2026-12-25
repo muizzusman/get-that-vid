@@ -25,7 +25,7 @@ from getthatvid.core.jobspec import (
 from getthatvid.core.models import PlaylistEntry
 from getthatvid.core.selector import aspect_filter, build_selection, track_filter
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 IDS = {
     "multi_audio": "8bDRVP9xSfc",
     "hdr_4k60": "LXb3EKWsInQ",

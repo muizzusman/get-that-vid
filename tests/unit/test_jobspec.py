@@ -16,7 +16,7 @@ from getthatvid.core.jobspec import (
 from getthatvid.core.models import PlaylistEntry, VideoInfo
 from getthatvid.core.options import build_options
 
-FIXTURES = Path(__file__).parent / "fixtures" / "info"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "info"
 V = "8bDRVP9xSfc"
 
 

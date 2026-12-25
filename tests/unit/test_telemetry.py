@@ -130,7 +130,7 @@ def test_dsn_comes_from_the_build_not_from_sentrys_own_variable(monkeypatch):
 
 
 def test_build_script_writes_a_readable_module(tmp_path):
-    script = Path(__file__).parents[1] / "scripts" / "write_build_info.py"
+    script = Path(__file__).parents[2] / "scripts" / "write_build_info.py"
     spec = importlib.util.spec_from_file_location("write_build_info", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
