@@ -506,6 +506,13 @@ get-that-vid/
     - **Found on the way (from M6.2):** clips and live recordings ignored the bundled ffmpeg, so they failed on PCs without their own. Fixed in its own PR.
     - **Not checked yet:** a clean Windows 10/11 VM (the M6 exit check).
 - **M6.4 Release build workflow** · M · pushing a `v*` tag builds, tests, packages, uploads `GetThatVid-Setup-x.y.z.exe` and `SHA256SUMS`, and drafts release notes from conventional commits.
+  - **Result (2026-12-26):** `.github/workflows/release.yml`, `scripts/release.py` and the steps in `docs/RELEASING.md`. A `v*` tag runs the usual tests, builds with the Sentry address, tests the exe and the installer, and saves a **draft** release. You check and publish it.
+    - **It stops** if the tag doesn't match `_version.py`, the commit isn't on `main`, or `SENTRY_DSN` is missing or isn't a DSN (`--check-build` now reports `crash_reports`).
+    - **Trial runs:** pull requests that touch packaging, and "Run workflow" by hand, do everything except the draft.
+    - **Permissions:** only the last job, which runs no code from the build, can write to the repo.
+    - **Notes** start from the commit titles since the last tag. Conventional commits are grouped and internal ones hidden, but this repo's titles are plain, so rewrite the draft for users.
+    - **FFmpeg's source** is saved with each release. The sources of the ~80 libraries inside that build are **not**, although the written offer covers them.
+    - **Not checked yet:** the draft step, which needs a real tag, and whether a crash report arrives in Sentry (QA H1 and H2).
 
 ### M7 — Updates
 **Goal:** users stay working without thinking about it. **Exit:** a test release v0.9.1 → v0.9.2 updates itself on a VM, and a deliberately old yt-dlp is updated by the app.
@@ -569,7 +576,7 @@ get-that-vid/
 | M6.1 | PyInstaller one-folder build | M | ☑ 2026-12-26 |
 | M6.2 | Bundle ffmpeg and Deno | M | ☑ 2026-12-26 |
 | M6.3 | Inno Setup installer | M | ☑ 2026-12-26 |
-| M6.4 | Release workflow | M | ☐ |
+| M6.4 | Release workflow | M | ☑ 2026-12-26 |
 | M7.1 | yt-dlp updater | M | ☐ |
 | M7.2 | App updater | M | ☐ |
 | M7.3 | Update settings and messages | S | ☐ |

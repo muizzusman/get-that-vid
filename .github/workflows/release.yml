@@ -1,0 +1,150 @@
+name: Release
+
+# Pushing a tag like v1.0.0 or v1.0.0-rc1 builds the installer and saves it as a
+# DRAFT release, which a person checks and publishes (docs/RELEASING.md).
+# On a pull request that touches packaging, and when started by hand, it is a
+# trial run: everything is built and tested, and no release is made.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/**
+      - requirements/build.txt
+      - scripts/release.py
+      - scripts/write_build_info.py
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # All the usual tests. A pull request already gets them from ci.yml itself.
+  ci:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Package
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the release notes need the history
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+
+      - name: Install dependencies (hashed locks)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements/dev.txt
+          python -m pip install --require-hashes -r requirements/build.txt
+          python -m pip install --no-deps -e .
+
+      - name: Check the tag
+        if: github.ref_type == 'tag'
+        run: |
+          python scripts/release.py check-tag $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { exit 1 }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { Write-Output "::error::The tagged commit isn't on main"; exit 1 }
+
+      # A pull request from a fork gets no secrets; its trial build has reports off.
+      - name: Crash report address
+        run: python scripts/write_build_info.py
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+
+      - name: Fetch ffmpeg and Deno
+        run: python packaging/fetch_binaries.py
+
+      - name: PyInstaller
+        run: python -m PyInstaller --noconfirm packaging/getthatvid.spec
+
+      - name: Crash reports can be turned on in this build
+        if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
+        run: |
+          $report = & dist/GetThatVid/GetThatVid.exe --check-build | Out-String | ConvertFrom-Json
+          if (-not $report.crash_reports) {
+            Write-Output "::error::The SENTRY_DSN secret is missing or isn't a DSN"
+            exit 1
+          }
+
+      - name: Installer
+        run: python packaging/build_installer.py
+
+      - name: Test the app and the installer
+        run: |
+          $setup = (Get-Item dist/GetThatVid-Setup-*.exe).FullName
+          python -m pytest tests/integration -m "not network" -rs --frozen-exe dist/GetThatVid/GetThatVid.exe --installer $setup
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+      - name: Release files
+        shell: bash
+        run: |
+          mkdir release
+          mv dist/GetThatVid-Setup-*.exe release/
+          python scripts/release.py ffmpeg-source release
+          python scripts/release.py sums release/* > SHA256SUMS
+          mv SHA256SUMS release/
+          tag="$GITHUB_REF_NAME"
+          [ "$GITHUB_REF_TYPE" = tag ] || tag=v0.0.0
+          python scripts/release.py notes "$tag" > notes.md
+          cat release/SHA256SUMS
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            release/
+            notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [ci, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the only job that can change anything
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+
+      - name: Verify the files
+        run: cd release && sha256sum --check SHA256SUMS
+
+      # Run again for the same tag, it refreshes the draft but never a published release.
+      - name: Create or refresh the draft
+        run: |
+          prerelease=()
+          [[ "$TAG" =~ (a|b|rc)[0-9]+$ ]] && prerelease=(--prerelease)
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          case "$state" in
+            none) gh release create "$TAG" release/* --draft --verify-tag --title "Get That Vid ${TAG#v}" \
+                    --notes-file notes.md "${prerelease[@]}" ;;
+            true) gh release upload "$TAG" release/* --clobber ;;
+            *) echo "::error::$TAG is already published"; exit 1 ;;
+          esac

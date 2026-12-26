@@ -37,6 +37,18 @@ def _solver_scripts() -> bool:
         return False
 
 
+def _can_report_crashes() -> bool:
+    """Whether the build has a usable Sentry address (M5.2). Sends nothing."""
+    from sentry_sdk.utils import BadDsn, Dsn
+
+    from getthatvid.services.telemetry import build_dsn
+
+    try:
+        return bool(Dsn(build_dsn()).project_id)
+    except BadDsn:
+        return False
+
+
 def collect() -> dict[str, Any]:
     import certifi
     from PySide6.QtGui import QImageReader
@@ -57,6 +69,7 @@ def collect() -> dict[str, Any]:
         "certificates": bool(certifi.contents()),
         "solver_scripts": _solver_scripts(),
         "missing_modules": _missing_modules(),
+        "crash_reports": _can_report_crashes(),
     }
 
 

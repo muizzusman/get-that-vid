@@ -65,6 +65,8 @@ Its test really installs, upgrades and removes the app for your Windows user, in
 .venv\Scripts\python -m pytest tests/integration/test_installer.py --installer (Get-Item dist\GetThatVid-Setup-*.exe)
 ```
 
+Releases are built on GitHub: see [docs/RELEASING.md](docs/RELEASING.md).
+
 ### Dependencies
 
 - Dependencies are declared, with lower bounds only, in [pyproject.toml](pyproject.toml).
