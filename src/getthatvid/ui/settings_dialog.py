@@ -8,7 +8,8 @@ file.
 What takes effect when: theme, download folder, file names, the "file exists"
 rule, parallel downloads and the playlist pause apply to the next download at
 once, and so do the log detail, cookies (M4.3) and crash reports (M5.2).
-Updates (M6) are saved now and used by that feature. The programs folder
+The YouTube engine's updates (M7.1) also have "Check now", which works at once;
+app updates (M7.2) are only saved so far. The programs folder
 needs a restart. Advanced also has "View log" and "Copy diagnostics" (M3.9).
 """
 
@@ -45,6 +46,7 @@ from getthatvid.config import (
     PLAYLIST_DELAY_RANGE,
     CollisionPolicy,
     CookieSource,
+    EngineChannel,
     LogLevel,
     Settings,
     Theme,
@@ -82,6 +84,10 @@ UPDATE_LABEL = {
     UpdateMode.OFF: "Don't check",
 }
 CHANNEL_LABEL = {UpdateChannel.STABLE: "Stable", UpdateChannel.PRERELEASE: "Pre-releases too"}
+ENGINE_CHANNEL_LABEL = {
+    EngineChannel.STABLE: "Stable",
+    EngineChannel.NIGHTLY: "Nightly (newest fixes, less tested)",
+}
 LOG_LABEL = {
     LogLevel.DEBUG: "Everything (debug)",
     LogLevel.INFO: "Normal",
@@ -203,8 +209,10 @@ class SettingsDialog(QDialog):
         show_log: Callable[[QWidget], Any] | None = None,
         copy_diagnostics: Callable[[], Any] | None = None,
         check_cookies: Callable[[CookieSource, str], Any] = _check_cookies,
+        engine: Any = None,  # EngineUpdates (M7.1)
     ) -> None:
         super().__init__(parent)
+        self._engine = engine
         self._check_cookies_fn = check_cookies
         self._check_token = 0
         self._cookies_checked.connect(self._show_cookie_check)
@@ -385,10 +393,14 @@ class SettingsDialog(QDialog):
         form.addRow("", self.ytdlp_update_check)
         form.addRow("", hint("YouTube changes often; an old engine is the most common reason "
                              "downloads stop working.", FORM_HINT_WIDTH))  # fmt: skip
+        self.engine_channel_combo = combo(ENGINE_CHANNEL_LABEL, s.ytdlp_channel)
+        form.addRow("Engine versions", self.engine_channel_combo)
+        if self._engine is not None:
+            self._add_engine_buttons(form)
         self.app_update_combo = combo(UPDATE_LABEL, s.app_update_mode)
         form.addRow("App updates", self.app_update_combo)
         self.channel_combo = combo(CHANNEL_LABEL, s.update_channel)
-        form.addRow("Versions", self.channel_combo)
+        form.addRow("App versions", self.channel_combo)
         self.app_update_combo.currentIndexChanged.connect(
             lambda: self.channel_combo.setEnabled(
                 chosen(self.app_update_combo, UpdateMode) is not UpdateMode.OFF
@@ -396,6 +408,40 @@ class SettingsDialog(QDialog):
         )
         self.channel_combo.setEnabled(s.app_update_mode is not UpdateMode.OFF)
         return page
+
+    def _add_engine_buttons(self, form: QFormLayout) -> None:
+        engine = self._engine
+        self.engine_check_button = QPushButton("Check now")
+        self.engine_check_button.setObjectName("checkEngine")
+        self.engine_check_button.clicked.connect(
+            lambda: engine.check_now(chosen(self.engine_channel_combo, EngineChannel))
+        )
+        self.engine_back_button = QPushButton()
+        self.engine_back_button.setToolTip(
+            "If downloads stopped working after an update. The newer version isn't installed "
+            "again until there's another one, or you press Check now."
+        )
+        self.engine_back_button.clicked.connect(engine.go_back)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(self.engine_check_button)
+        row.addWidget(self.engine_back_button)
+        row.addStretch(1)
+        form.addRow("", row)
+        self.engine_status = hint("", FORM_HINT_WIDTH)
+        self.engine_status.setObjectName("engineStatus")
+        form.addRow("", self.engine_status)
+        engine.changed.connect(self._show_engine)
+        self._show_engine()
+
+    def _show_engine(self) -> None:
+        engine = self._engine
+        previous = engine.previous
+        self.engine_check_button.setEnabled(not engine.busy)
+        self.engine_back_button.setEnabled(not engine.busy)
+        self.engine_back_button.setVisible(previous is not None)
+        self.engine_back_button.setText(f"Go back to {previous}")
+        self.engine_status.setText(engine.status or f"Version {engine.version}")
 
     def _privacy(self, s: Settings) -> QWidget:
         page, form = _page()
@@ -570,6 +616,7 @@ class SettingsDialog(QDialog):
             cookies_source=chosen(self.cookies_combo, CookieSource),
             cookies_file=self.cookies_file.text(),
             ytdlp_auto_update=self.ytdlp_update_check.isChecked(),
+            ytdlp_channel=chosen(self.engine_channel_combo, EngineChannel),
             app_update_mode=chosen(self.app_update_combo, UpdateMode),
             update_channel=chosen(self.channel_combo, UpdateChannel),
             crash_reports=self.crash_check.isChecked(),
@@ -596,6 +643,9 @@ class SettingsDialog(QDialog):
         self.cookies_combo.setCurrentIndex(self.cookies_combo.findData(d.cookies_source))
         self.cookies_file.edit.setText(d.cookies_file)
         self.ytdlp_update_check.setChecked(d.ytdlp_auto_update)
+        self.engine_channel_combo.setCurrentIndex(
+            self.engine_channel_combo.findData(d.ytdlp_channel)
+        )
         self.app_update_combo.setCurrentIndex(self.app_update_combo.findData(d.app_update_mode))
         self.channel_combo.setCurrentIndex(self.channel_combo.findData(d.update_channel))
         self.binaries_field.edit.setText(d.binaries_dir)

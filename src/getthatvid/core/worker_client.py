@@ -31,11 +31,15 @@ log = logging.getLogger(__name__)
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
-def worker_command(job_path: Path) -> list[str]:
-    """The command line that runs a worker, frozen exe or dev checkout."""
+def app_command(*args: str) -> list[str]:
+    """The command line that starts this app again, frozen exe or dev checkout."""
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--worker", str(job_path)]
-    return [sys.executable, "-m", "getthatvid", "--worker", str(job_path)]
+        return [sys.executable, *args]
+    return [sys.executable, "-m", "getthatvid", *args]
+
+
+def worker_command(job_path: Path) -> list[str]:
+    return app_command("--worker", str(job_path))
 
 
 # --- Windows Job Objects ------------------------------------------------------------

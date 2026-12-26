@@ -59,6 +59,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from PySide6.QtWidgets import QSystemTrayIcon
 
     from getthatvid.config import load_settings, save_settings
+    from getthatvid.core import ytdlp_runtime
     from getthatvid.core.binaries import find_binaries
     from getthatvid.core.cookies import cookie_options
     from getthatvid.core.urls import YouTubeUrl
@@ -70,8 +71,10 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.services.scheduler import Scheduler
     from getthatvid.services.store import JobState, Store
     from getthatvid.services.telemetry import CrashReporter
+    from getthatvid.services.ytdlp_updater import Updater
     from getthatvid.ui.clipboard import ClipboardWatcher, LinkToast
     from getthatvid.ui.controller import MainController
+    from getthatvid.ui.engine_updates import EngineUpdates
     from getthatvid.ui.fetch import PlaylistFetcher, VideoFetcher, default_lister, default_probe
     from getthatvid.ui.first_run import FirstRunDialog, needs_first_run
     from getthatvid.ui.history_view import HistoryModel, attach_history
@@ -93,6 +96,7 @@ def run_gui(initial_url: str | None = None) -> int:
 
     settings = load_settings(paths.settings_file)
     memory_log = setup_logging(paths.logs_dir, settings.log_level)
+    ytdlp_runtime.activate()  # an updated yt-dlp, before anything loads it (M7.1)
     logging.getLogger("getthatvid").info(
         "%s %s starting", APP_NAME, __version__, extra={"fields": startup_fields(qt_version)}
     )
@@ -247,14 +251,22 @@ def run_gui(initial_url: str | None = None) -> int:
             window.open_url(url)
 
     instance.message_received.connect(on_message)
+    engine = EngineUpdates(
+        Updater(ytdlp_runtime.engine_root()), settings=lambda: settings, parent=window
+    )
     prefs = SettingsController(
         window,
         settings,
         lambda s: save_settings(s, paths.settings_file),
         apply_theme=themes.apply,
-        dialog_kw={"show_log": logs.show_app_log, "copy_diagnostics": logs.copy_diagnostics},
+        dialog_kw={
+            "show_log": logs.show_app_log,
+            "copy_diagnostics": logs.copy_diagnostics,
+            "engine": engine,
+        },
     )
     prefs.applied.connect(lambda _s: scheduler.settings_changed())
+    prefs.applied.connect(lambda _s: engine.check_if_due())  # the channel may have changed
     prefs.applied.connect(lambda s: set_level(s.log_level))
     prefs.applied.connect(lambda s: reporter.set_enabled(s.crash_reports))
     window.show()
@@ -267,11 +279,13 @@ def run_gui(initial_url: str | None = None) -> int:
     queue._totals(overall(model.rows))
     if initial_url:
         window.open_url(initial_url)
+    engine.start()
     try:
         # Asked to quit during the welcome dialog: only that dialog's loop has ended.
         return 0 if window.quitting else app.exec()
     finally:
         scheduler.shutdown()  # running downloads are saved as paused
+        engine.stop()
         if tray is not None:
             tray.hide()
         if queue.taskbar is not None:

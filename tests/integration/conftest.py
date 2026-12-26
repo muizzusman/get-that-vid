@@ -46,9 +46,7 @@ def frozen_exe(request) -> Path | None:
 @pytest.fixture(autouse=True)
 def frozen_workers(frozen_exe, monkeypatch):
     if frozen_exe is not None:
-        monkeypatch.setattr(
-            worker_client, "worker_command", lambda job: [str(frozen_exe), "--worker", str(job)]
-        )
+        monkeypatch.setattr(worker_client, "app_command", lambda *args: [str(frozen_exe), *args])
 
 
 @pytest.fixture(autouse=True)

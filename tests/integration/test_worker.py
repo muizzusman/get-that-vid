@@ -105,7 +105,9 @@ def test_event_writer_throttles_progress_per_phase():
     assert all(line.endswith("\n") for line in sink.lines)
 
 
-def test_worker_command_in_dev():
+def test_worker_command_in_dev(frozen_exe):
+    if frozen_exe is not None:
+        pytest.skip("test_frozen.py checks the exe's")
     assert worker_command(Path("j.json"))[1:] == ["-m", "getthatvid", "--worker", "j.json"]
 
 

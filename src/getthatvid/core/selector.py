@@ -27,6 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from getthatvid.core import ytdlp_runtime
 from getthatvid.core.jobspec import AudioOutput, CodecChoice, Container, DownloadMode, JobSpec
 from getthatvid.core.options import TrackKind
 
@@ -187,12 +188,13 @@ def build_selection(spec: JobSpec) -> Selection:
 def choose_formats(info: Mapping[str, Any], selection: Selection) -> list[dict[str, Any]]:
     """The format dict(s) yt-dlp would download for *selection*, without
     downloading anything. Used for the summary line (output.describe)."""
-    import yt_dlp
-
     opts = {"quiet": True, "no_warnings": True, "simulate": True, "logger": _QuietLogger()}
     opts |= selection.ytdlp_options()
-    with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
-        result = ydl.process_video_result(copy.deepcopy(dict(info)), download=False)
+    with ytdlp_runtime.in_use():
+        import yt_dlp
+
+        with yt_dlp.YoutubeDL(opts) as ydl:  # type: ignore[arg-type]
+            result = ydl.process_video_result(copy.deepcopy(dict(info)), download=False)
     return list(result.get("requested_formats") or [result])
 
 

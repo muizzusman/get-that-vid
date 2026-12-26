@@ -1,7 +1,8 @@
 name: Nightly
 
-# The tests that talk to YouTube (tests/integration/test_youtube.py). They tell
-# us when YouTube changed something, so they don't block pull requests.
+# The tests that talk to YouTube (tests/integration/test_youtube.py), and one that
+# tries the newest yt-dlp nightly with the app (M7.1). They tell us when YouTube or
+# yt-dlp changed something, so they don't block pull requests.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -40,7 +41,10 @@ jobs:
         run: choco install ffmpeg deno --no-progress -y
 
       - name: Pytest (YouTube)
-        run: python -m pytest tests/integration/test_youtube.py --network -v --junitxml=youtube.xml
+        run: >
+          python -m pytest tests/integration/test_youtube.py
+          tests/integration/test_ytdlp_update.py::test_the_real_pypi
+          --network -v --junitxml=youtube.xml
         env:
           QT_QPA_PLATFORM: offscreen
 

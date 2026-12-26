@@ -147,11 +147,13 @@ def startup_fields(qt_version: str | None = None) -> dict[str, Any]:
     import sys
 
     from getthatvid import __version__
+    from getthatvid.core import ytdlp_runtime
 
     return {
         "version": __version__,
         "python": platform.python_version(),
         "qt": qt_version,
+        "ytdlp": ytdlp_runtime.active().version,
         "os": platform.platform(terse=True),
         "build": "frozen" if getattr(sys, "frozen", False) else "source",
         "pid": os.getpid(),

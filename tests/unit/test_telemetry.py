@@ -187,6 +187,9 @@ def test_code_paths_say_nothing_about_the_install_folder():
     assert code_path(r"C:\Users\jane\getthatvid\.venv\Lib\site-packages\yt_dlp\YoutubeDL.py") == (
         "yt_dlp/YoutubeDL.py"
     )
+    assert code_path(
+        r"C:\Users\jane\GetThatVid\runtime\yt-dlp\2026.12.12\yt_dlp\utils\_utils.py"
+    ) == ("yt_dlp/utils/_utils.py")
     assert code_path(r"C:\Users\jane\Python\Lib\json\decoder.py") == "decoder.py"
     assert code_path("<frozen runpy>") == "<frozen runpy>"
     assert code_path(r"C:\Users\jane\My secret") == "<file>"

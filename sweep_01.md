@@ -519,6 +519,16 @@ get-that-vid/
 
 - **M7.1 yt-dlp updater** · M
   - Do: on launch (at most once a day) and on demand, check PyPI for `yt-dlp` and `yt-dlp-ejs`. Download the wheels, check their SHA-256 against PyPI, extract to `runtime/yt-dlp/<ver>/`, and switch only after a health check passes (import and run a version probe in a worker). Keep the previous version for rollback. Settings for stable or nightly channel.
+  - **Result (2026-12-26):** `core/ytdlp_runtime.py` chooses the copy, `services/ytdlp_updater.py` downloads it, `core/ytdlp_check.py` is the health check and `ui/engine_updates.py` runs it all in the background.
+    - **Proven with an old engine:** an exe built with yt-dlp 2026.8.19, with only Windows on `PATH`, updated itself from PyPI to 2026.12.12 about 15 seconds after launch, and the running app then looked up videos with it.
+    - **Which yt-dlp-ejs:** the exact version the new yt-dlp asks for, not the newest, because yt-dlp refuses any other.
+    - **Health check:** a separate process (`--check-ytdlp`) loads the new copy and sets up a download with the app's own code: the private ffmpeg value, our postprocessors, format choice, the solver scripts and whether our Deno is new enough. A version that fails is set aside until "Check now", a newer yt-dlp or a newer app.
+    - **Every start** compares the files' sizes with a list (about 10 ms). A damaged copy is passed over for the previous one, then for the one in the app. After an app update, the copy is checked again before it's used.
+    - **No restart needed:** new downloads use the new version at once, and the app itself switches when no lookup is running. App modules must therefore import yt-dlp inside functions, within `ytdlp_runtime.in_use()`.
+    - **The exe** now has the whole standard library (except tkinter, tests and developer tools) and all of yt-dlp's helper packages, so a newer yt-dlp finds what it imports.
+    - **Settings > Updates** has the channel, "Check now" and "Go back to …". Nightly builds are pre-releases on PyPI. The nightly CI run also tries the newest one with the app.
+    - **Found on the way:** yt-dlp patches urllib3 when it loads, and a second copy in the same process broke that client. Each copy now gets its own.
+    - **Left for M7.3:** telling the user about updates outside Settings, and a button for errors that suggest updating the engine.
 - **M7.2 App updater** · M
   - Do: query the GitHub Releases API (latest; prereleases opt-in). Show "What's new" from the release notes. Download the setup file, check it against the release's `SHA256SUMS`, then on confirmation close the app (pausing downloads first) and run the setup silently, which relaunches the app.
   - Without code signing, the checksum plus HTTPS from GitHub is the trust anchor. This is documented in [risks](#7-risks).
@@ -577,7 +587,7 @@ get-that-vid/
 | M6.2 | Bundle ffmpeg and Deno | M | ☑ 2026-12-26 |
 | M6.3 | Inno Setup installer | M | ☑ 2026-12-26 |
 | M6.4 | Release workflow | M | ☑ 2026-12-26 |
-| M7.1 | yt-dlp updater | M | ☐ |
+| M7.1 | yt-dlp updater | M | ☑ 2026-12-26 |
 | M7.2 | App updater | M | ☐ |
 | M7.3 | Update settings and messages | S | ☐ |
 | M8.1 | Docs and legal | M | ☐ |

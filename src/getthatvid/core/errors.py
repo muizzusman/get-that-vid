@@ -17,6 +17,8 @@ from dataclasses import asdict, dataclass
 from enum import StrEnum
 from typing import Any
 
+from getthatvid.core import ytdlp_runtime
+
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 _PREFIX_RE = re.compile(r"^(?:ERROR:\s*)*(?:\[[\w:]+\]\s*)?(?:[\w-]{11}:\s*)?")
 # yt-dlp appends command-line advice that means nothing to app users.
@@ -279,7 +281,8 @@ def _by_type(exc: BaseException) -> ErrorCode | None:
     if isinstance(exc, PermissionError):
         return ErrorCode.PERMISSION_DENIED
     try:
-        from yt_dlp.utils import GeoRestrictedError
+        with ytdlp_runtime.in_use():
+            from yt_dlp.utils import GeoRestrictedError
     except ImportError:  # pragma: no cover
         return None
     if isinstance(exc, GeoRestrictedError):
