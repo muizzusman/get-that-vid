@@ -70,6 +70,10 @@ def _check_download_setup(binaries: Any) -> None:
     job = WorkerJob(spec, build_name(spec, Path(tempfile.gettempdir())),
                     ytdlp_options=binaries.ytdlp_options())  # fmt: skip
     track_ffmpeg()
+    from yt_dlp.postprocessor.ffmpeg import FFmpegPostProcessor
+
+    # cookies.youtube_dl() sets it, but only on a PC where ffmpeg was found
+    _need(hasattr(FFmpegPostProcessor, "_ffmpeg_location"), "the app can't tell it where ffmpeg is")
     with youtube_dl(build_ytdlp_options(job, EventWriter(Nowhere()))) as ydl:  # type: ignore[arg-type]
         for pp, when in postprocessors(spec, ydl):
             ydl.add_post_processor(pp, when=when)

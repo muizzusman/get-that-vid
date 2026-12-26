@@ -7,6 +7,7 @@ A local PyPI offers the installed yt-dlp under a newer version number. With
 import json
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -40,8 +41,13 @@ def pypi(good_wheels):
 
 @pytest.fixture
 def updater(pypi):
+    modules, finders = dict(sys.modules), list(sys.meta_path)
     yield Updater(ytdlp_runtime.engine_root(), index_url=pypi.url)
-    ytdlp_runtime._use(None)  # this process goes back to the installed one
+    # Back to the installed yt-dlp, and to the very same modules: other test files
+    # imported them at the top, and CI runs every file in one process.
+    ytdlp_runtime._use(None)
+    sys.modules.update(modules)
+    sys.meta_path[:] = finders
 
 
 def diagnose() -> str:
