@@ -32,6 +32,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from getthatvid import __version__
+from getthatvid.core import ytdlp_runtime
 from getthatvid.core.errors import ErrorCode, ErrorInfo
 from getthatvid.services.applog import Scrubber
 
@@ -117,6 +118,9 @@ def code_path(filename: str) -> str:
         if marker in parts[:-1]:
             at = len(parts) - 1 - parts[::-1].index(marker)
             return "/".join(parts[at + 1 :] if marker == "site-packages" else parts[at:])
+    for package in ytdlp_runtime.PACKAGES:  # an updated copy (M7.1)
+        if package in parts[:-1]:
+            return "/".join(parts[parts.index(package) :])
     return parts[-1] if parts[-1].endswith((".py", ".pyd", ".dll")) else "<file>"
 
 
@@ -221,11 +225,7 @@ def _make_client(dsn: str, **options: Any) -> Any:
 
 
 def _versions(qt_version: str | None) -> dict[str, str]:
-    try:
-        from yt_dlp.version import __version__ as ytdlp
-    except ImportError:  # pragma: no cover
-        ytdlp = "?"
-    return {"qt": qt_version or "?", "ytdlp": ytdlp}
+    return {"qt": qt_version or "?", "ytdlp": ytdlp_runtime.active().version}
 
 
 class CrashReporter:

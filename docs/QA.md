@@ -109,6 +109,7 @@ If a link has gone, replace it here with one that does the same job.
 
 - [ ] **I1.** From the previous release, update to this one → it shows what's new, pauses downloads, installs and restarts. Settings, queue and history are still there.
 - [ ] **I2.** Start with the network off → the app opens normally, and the failed update check doesn't get in the way.
+- [ ] **I2a.** `Settings` → `Updates` → choose `Nightly`, `Check now` → it names the version now in use. Look up a link and download it without restarting. `Go back to …` returns to the version before.
 - [ ] **I3.** Uninstall and choose to keep your data, then reinstall → settings and history are back. Uninstall and choose to delete it → `%LOCALAPPDATA%\GetThatVid` is gone. Downloaded videos are never touched.
 
 ## Look and feel

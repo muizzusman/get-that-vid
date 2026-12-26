@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from getthatvid import APP_NAME, __version__
+from getthatvid.buildcheck import stdlib_modules
 from getthatvid.core import worker_client
 from getthatvid.core.output import VIDEO_ENCODERS
 
@@ -56,6 +57,7 @@ def test_nothing_needed_was_trimmed(exe):
     assert report["https"] and report["icon"] and report["certificates"]
     assert report["solver_scripts"], "yt-dlp-ejs scripts are missing (F01)"
     assert report["missing_modules"] == []
+    assert report["stdlib"] == stdlib_modules()  # an updated yt-dlp may need any (M7.1)
     source = Path(__file__).parents[2] / "src" / "getthatvid" / "ui" / "assets"
     assert report["theme_images"] == sorted(p.name for p in source.glob("*.svg"))
 

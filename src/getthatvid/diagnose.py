@@ -15,6 +15,7 @@ from typing import TextIO
 
 from getthatvid import APP_NAME, __version__
 from getthatvid.config import load_settings
+from getthatvid.core import ytdlp_runtime
 from getthatvid.core.binaries import Binaries, find_binaries
 from getthatvid.paths import app_paths
 
@@ -33,12 +34,14 @@ def collect(binaries: Binaries | None = None) -> tuple[list[tuple[str, str]], li
     if binaries is None:
         binaries = find_binaries(settings.binaries_dir or None)
 
+    engine = ytdlp_runtime.active()
+    source = f"[updated]  {engine.folder}" if engine.updated else "[came with the app]"
     rows = [
         (APP_NAME, __version__),
         ("Python", f"{platform.python_version()} ({sys.executable})"),
         ("Windows", platform.platform()),
-        ("yt-dlp", _package_version("yt-dlp")),
-        ("yt-dlp-ejs", _package_version("yt-dlp-ejs")),
+        ("yt-dlp", f"{engine.version}  {source}"),
+        ("yt-dlp-ejs", engine.ejs),
         ("PySide6", _package_version("PySide6-Essentials")),
         ("App folder", str(paths.root)),
         ("Download folder", str(settings.download_dir())),

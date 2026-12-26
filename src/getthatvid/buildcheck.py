@@ -9,7 +9,9 @@ the frozen tests to compare. It needs no network and shows no window.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
+import sys
 from typing import Any
 
 # Loaded only when needed, so a build without them would still start.
@@ -25,6 +27,20 @@ def _missing_modules() -> list[str]:
         except ImportError as exc:
             missing.append(f"{name}: {exc}")
     return missing
+
+
+# Not in the build: test suites, tkinter, and tools for developers.
+STDLIB_NOT_SHIPPED = frozenset(
+    {"_tkinter", "antigravity", "ensurepip", "idlelib", "test", "this", "tkinter", "turtle",
+     "turtledemo", "venv"}
+)  # fmt: skip
+
+
+def stdlib_modules() -> list[str]:
+    """The top-level standard library modules this Python has, except the above.
+    A newer yt-dlp may import any of them, so the build ships them all (M7.1)."""
+    names = sys.stdlib_module_names - STDLIB_NOT_SHIPPED
+    return sorted(n for n in names if n == "__main__" or importlib.util.find_spec(n) is not None)
 
 
 def _solver_scripts() -> bool:
@@ -69,6 +85,7 @@ def collect() -> dict[str, Any]:
         "certificates": bool(certifi.contents()),
         "solver_scripts": _solver_scripts(),
         "missing_modules": _missing_modules(),
+        "stdlib": stdlib_modules(),
         "crash_reports": _can_report_crashes(),
     }
 

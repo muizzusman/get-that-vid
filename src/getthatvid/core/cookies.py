@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from getthatvid.config import CookieSource
+from getthatvid.core import ytdlp_runtime
 from getthatvid.core.errors import ErrorInfo, classify
 
 # A private option: worker.py and probe.py load this file themselves (see youtube_dl()).
@@ -143,7 +144,10 @@ def check_cookies(source: CookieSource, file: str = "") -> CookieCheck:
     if not opts:
         return CookieCheck()
     try:
-        with youtube_dl({"quiet": True, "logger": _Quiet(), **opts}) as ydl:
+        with (
+            ytdlp_runtime.in_use(),
+            youtube_dl({"quiet": True, "logger": _Quiet(), **opts}) as ydl,
+        ):
             jar = list(ydl.cookiejar)
     except Exception as exc:  # each failure becomes a plain-language ErrorInfo
         return CookieCheck(error=classify(exc))

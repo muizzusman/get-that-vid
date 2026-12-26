@@ -10,13 +10,14 @@
 # One folder, not one file (F21): it starts faster, and self-extracting exes
 # are what antivirus programs like least. UPX stays off for the same reason.
 
+import importlib.util
 import re
 import shutil
 import sys
 from importlib import metadata
 from pathlib import Path, PurePath
 
-from PyInstaller.utils.hooks import copy_metadata
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 PACKAGE = ROOT / "src" / "getthatvid"
@@ -26,6 +27,7 @@ import fetch_binaries
 from resources import version_info, write_icon
 
 from getthatvid import APP_ID, APP_NAME, __version__
+from getthatvid.buildcheck import stdlib_modules
 
 if not fetch_binaries.up_to_date(fetch_binaries.PINNED, fetch_binaries.BIN):
     raise SystemExit("ffmpeg and Deno are missing or old. Run: python packaging/fetch_binaries.py")
@@ -71,6 +73,26 @@ def ours(source: str) -> bool:
     return any(path.is_relative_to(folder) for folder in TRUSTED_FOLDERS)
 
 
+# An updated yt-dlp (M7.1) may import modules that the one in this build doesn't, so
+# the whole standard library and all of yt-dlp's helper packages go in.
+def not_a_test(name: str) -> bool:
+    return not {"test", "tests", "SelfTest"} & set(name.split("."))
+
+
+def with_submodules(name: str) -> list[str]:
+    spec = importlib.util.find_spec(name)
+    is_package = bool(spec and spec.submodule_search_locations)
+    return [name, *(collect_submodules(name, filter=not_a_test) if is_package else [])]
+
+
+YTDLP_HELPERS = ["Cryptodome", "brotli", "certifi", "mutagen", "requests", "urllib3", "websockets"]
+YTDLP_MAY_IMPORT = [
+    module
+    for name in [*stdlib_modules(), *YTDLP_HELPERS]
+    if name != "__main__"
+    for module in with_submodules(name)
+]
+
 a = Analysis(
     [str(Path(SPECPATH) / "entry.py")],
     pathex=[str(ROOT / "src")],
@@ -81,6 +103,7 @@ a = Analysis(
         *copy_metadata("yt-dlp-ejs"),
         *copy_metadata("PySide6-Essentials"),
     ],
+    hiddenimports=YTDLP_MAY_IMPORT,
     # Dev tools that optional imports would otherwise drag in from the venv.
     excludes=["tkinter", "pytest", "_pytest", "hypothesis", "pygments", "pip", "setuptools"],
 )

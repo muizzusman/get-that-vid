@@ -30,6 +30,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from getthatvid.config import CollisionPolicy
+from getthatvid.core import ytdlp_runtime
 from getthatvid.core.jobspec import AudioOutput, ClipRange, DownloadMode, JobSpec
 from getthatvid.core.output import target_container
 
@@ -151,8 +152,6 @@ _ORIGINAL_AUDIO_EXTS = ("m4a", "opus", "webm", "ogg", "mp3")
 
 def validate_template(template: str) -> str | None:
     """A plain-language problem with *template*, or None if it's usable."""
-    import yt_dlp
-
     if not template.strip():
         return "The filename template is empty."
     if "%(ext)s" in template:
@@ -161,15 +160,19 @@ def validate_template(template: str) -> str | None:
         return "Use a name, not a full path. The folder is set separately."
     if ".." in re.split(r"[\\/]", template):
         return "The template can't point outside the download folder."
-    err = yt_dlp.YoutubeDL.validate_outtmpl(template)
+    with ytdlp_runtime.in_use():
+        import yt_dlp
+
+        err = yt_dlp.YoutubeDL.validate_outtmpl(template)
     return f"Invalid template: {err}" if err else None
 
 
 def _render(template: str, info: Mapping[str, Any]) -> str:
-    import yt_dlp
+    with ytdlp_runtime.in_use():
+        import yt_dlp
 
-    with yt_dlp.YoutubeDL({"quiet": True, "outtmpl_na_placeholder": ""}) as ydl:
-        return ydl.evaluate_outtmpl(template, dict(info), sanitize=True)
+        with yt_dlp.YoutubeDL({"quiet": True, "outtmpl_na_placeholder": ""}) as ydl:
+            return ydl.evaluate_outtmpl(template, dict(info), sanitize=True)
 
 
 def _tidy(parts: list[str]) -> list[str]:

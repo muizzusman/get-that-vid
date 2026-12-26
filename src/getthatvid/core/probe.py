@@ -20,12 +20,11 @@ import logging
 import re
 import threading
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from types import TracebackType
 from typing import Any
 
-import yt_dlp
-from yt_dlp.utils import DownloadError, ExtractorError
-
+from getthatvid.core import ytdlp_runtime
 from getthatvid.core.cookies import CookieFileError, youtube_dl
 from getthatvid.core.models import PlaylistEntry, PlaylistHeader, VideoInfo
 from getthatvid.core.urls import UrlKind, YouTubeUrl, parse_youtube_url
@@ -80,6 +79,13 @@ def build_opts(base_opts: dict[str, Any] | None = None, **overrides: Any) -> dic
     return opts
 
 
+def _ytdlp_errors() -> tuple[type[Exception], ...]:
+    """Asked for when an error arrives, not at import: an update replaces yt-dlp (M7.1)."""
+    from yt_dlp.utils import DownloadError, ExtractorError
+
+    return DownloadError, ExtractorError
+
+
 def _as_url(url: YouTubeUrl | str) -> YouTubeUrl:
     return url if isinstance(url, YouTubeUrl) else parse_youtube_url(url)
 
@@ -105,7 +111,7 @@ def _upcoming_info(
     try:
         with youtube_dl(opts) as ydl:
             info = ydl.extract_info(url, download=False, process=False)
-    except (DownloadError, ExtractorError, CookieFileError):
+    except (*_ytdlp_errors(), CookieFileError):
         raise ProbeError(clean_message(original)) from original
     if not isinstance(info, dict) or info.get("live_status") != "is_upcoming":
         raise ProbeError(clean_message(original)) from original
@@ -119,15 +125,16 @@ def probe_video(url: YouTubeUrl | str, base_opts: dict[str, Any] | None = None) 
         raise ValueError(f"probe_video needs a video link, got a {parsed.kind} link")
     source_url = parsed.canonical_url
 
-    try:
-        with youtube_dl(build_opts(base_opts, noplaylist=True)) as ydl:
-            info = ydl.extract_info(source_url, download=False)
-    except (DownloadError, ExtractorError) as exc:
-        if not _not_started(exc):
+    with ytdlp_runtime.in_use():
+        try:
+            with youtube_dl(build_opts(base_opts, noplaylist=True)) as ydl:
+                info = ydl.extract_info(source_url, download=False)
+        except _ytdlp_errors() as exc:
+            if not _not_started(exc):
+                raise ProbeError(clean_message(exc)) from exc
+            info = _upcoming_info(source_url, base_opts, exc)
+        except CookieFileError as exc:
             raise ProbeError(clean_message(exc)) from exc
-        info = _upcoming_info(source_url, base_opts, exc)
-    except CookieFileError as exc:
-        raise ProbeError(clean_message(exc)) from exc
 
     if not isinstance(info, dict) or info.get("_type") == "playlist" or not info.get("id"):
         raise ProbeError("YouTube returned something other than a single video")
@@ -150,12 +157,14 @@ class PlaylistListing:
 
     def __init__(
         self,
-        ydl: yt_dlp.YoutubeDL,
+        ydl: Any,
         header: PlaylistHeader,
         entries: Iterator[dict[str, Any]],
         cancel: threading.Event | None,
+        in_use: AbstractContextManager[None],
     ) -> None:
         self._ydl = ydl
+        self._in_use = in_use  # left again in close()
         self.header = header
         self._entries = entries
         self._cancel = cancel
@@ -174,13 +183,16 @@ class PlaylistListing:
                     continue
                 index += 1
                 yield entry
-        except (DownloadError, ExtractorError) as exc:
+        except _ytdlp_errors() as exc:
             raise ProbeError(clean_message(exc)) from exc
 
     def close(self) -> None:
         if not self._closed:
             self._closed = True
-            self._ydl.__exit__(None, None, None)
+            try:
+                self._ydl.__exit__(None, None, None)
+            finally:
+                self._in_use.__exit__(None, None, None)
 
     def __enter__(self) -> PlaylistListing:
         return self
@@ -218,8 +230,24 @@ def list_playlist(
     if limit is not None:
         overrides["playlistend"] = limit
 
+    in_use = ytdlp_runtime.in_use()
+    in_use.__enter__()
     try:
-        ydl = youtube_dl(build_opts(base_opts, **overrides))
+        return _open_listing(target, build_opts(base_opts, **overrides), cancel, limit, in_use)
+    except BaseException:
+        in_use.__exit__(None, None, None)
+        raise
+
+
+def _open_listing(
+    target: str,
+    opts: dict[str, Any],
+    cancel: threading.Event | None,
+    limit: int | None,
+    in_use: AbstractContextManager[None],
+) -> PlaylistListing:
+    try:
+        ydl = youtube_dl(opts)
     except CookieFileError as exc:
         raise ProbeError(str(exc)) from exc
     ydl.__enter__()
@@ -230,8 +258,9 @@ def list_playlist(
         entries = info.get("entries") or iter(())
         if limit is not None:
             entries = _take(entries, limit)
-        return PlaylistListing(ydl, PlaylistHeader.from_info(info, target), iter(entries), cancel)
-    except (DownloadError, ExtractorError) as exc:
+        header = PlaylistHeader.from_info(info, target)
+        return PlaylistListing(ydl, header, iter(entries), cancel, in_use)
+    except _ytdlp_errors() as exc:
         ydl.__exit__(None, None, None)
         raise ProbeError(clean_message(exc)) from exc
     except BaseException:

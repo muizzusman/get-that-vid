@@ -44,7 +44,7 @@ class FakeYDL:
 @pytest.fixture
 def fake_ydl(monkeypatch):
     FakeYDL.instances, FakeYDL.result, FakeYDL.error = [], None, None
-    monkeypatch.setattr(probe.yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr("yt_dlp.YoutubeDL", FakeYDL)
     return FakeYDL
 
 

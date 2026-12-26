@@ -72,6 +72,13 @@ class UpdateChannel(StrEnum):
     PRERELEASE = "prerelease"
 
 
+class EngineChannel(StrEnum):
+    """Which yt-dlp versions to use (M7.1)."""
+
+    STABLE = "stable"
+    NIGHTLY = "nightly"
+
+
 class LogLevel(StrEnum):
     DEBUG = "DEBUG"
     INFO = "INFO"
@@ -115,6 +122,7 @@ class Settings:
 
     # Updates (D6)
     ytdlp_auto_update: bool = True
+    ytdlp_channel: EngineChannel = EngineChannel.STABLE
     app_update_mode: UpdateMode = UpdateMode.NOTIFY
     update_channel: UpdateChannel = UpdateChannel.STABLE
 
