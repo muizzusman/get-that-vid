@@ -3,8 +3,11 @@
 * When YouTube itself refuses to answer, a network test is skipped, not failed.
 * ``--frozen-exe dist\\GetThatVid\\GetThatVid.exe`` runs every worker from the
   built app instead of from the source (M6.1).
+* ffmpeg is taken off PATH, as on a user's PC: the app must always use the one it
+  was told to use.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -46,3 +49,10 @@ def frozen_workers(frozen_exe, monkeypatch):
         monkeypatch.setattr(
             worker_client, "worker_command", lambda job: [str(frozen_exe), "--worker", str(job)]
         )
+
+
+@pytest.fixture(autouse=True)
+def no_ffmpeg_on_path(monkeypatch):
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    kept = [f for f in folders if f and not (Path(f) / "ffmpeg.exe").is_file()]
+    monkeypatch.setenv("PATH", os.pathsep.join(kept))
