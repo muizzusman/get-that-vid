@@ -33,6 +33,11 @@ def pytest_addoption(parser):
         metavar="EXE",
         help="run the integration tests' workers from this built exe, and test_frozen.py",
     )
+    parser.addoption(
+        "--installer",
+        metavar="EXE",
+        help="run test_installer.py: installs, upgrades and removes the app for this user",
+    )
 
 
 def pytest_collection_modifyitems(config, items):

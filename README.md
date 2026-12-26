@@ -53,6 +53,18 @@ YouTube downloads also need **ffmpeg** and **Deno** on `PATH` during development
 .venv\Scripts\python -m pytest tests/integration --frozen-exe dist\GetThatVid\GetThatVid.exe
 ```
 
+Then make the installer, `dist\GetThatVid-Setup-<version>.exe`:
+
+```powershell
+.venv\Scripts\python packaging\build_installer.py
+```
+
+Its test really installs, upgrades and removes the app for your Windows user, in temporary folders:
+
+```powershell
+.venv\Scripts\python -m pytest tests/integration/test_installer.py --installer (Get-Item dist\GetThatVid-Setup-*.exe)
+```
+
 ### Dependencies
 
 - Dependencies are declared, with lower bounds only, in [pyproject.toml](pyproject.toml).

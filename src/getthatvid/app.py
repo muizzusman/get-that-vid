@@ -42,6 +42,18 @@ def create_app(argv: list[str] | None = None) -> QApplication:
     return app
 
 
+def quit_running() -> int:
+    """``--quit``: close the running copy. Returns 0 once it is gone (M6.3)."""
+    from PySide6.QtCore import QCoreApplication
+
+    from getthatvid.instance import SingleInstance, instance_key
+    from getthatvid.paths import app_paths
+
+    app = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])
+    assert app is not None
+    return 0 if SingleInstance(instance_key(app_paths().root)).quit_running() else 1
+
+
 def run_gui(initial_url: str | None = None) -> int:
     from PySide6 import __version__ as qt_version
     from PySide6.QtWidgets import QSystemTrayIcon
@@ -50,7 +62,7 @@ def run_gui(initial_url: str | None = None) -> int:
     from getthatvid.core.binaries import find_binaries
     from getthatvid.core.cookies import cookie_options
     from getthatvid.core.urls import YouTubeUrl
-    from getthatvid.instance import SingleInstance, instance_key
+    from getthatvid.instance import QUIT, SingleInstance, instance_key
     from getthatvid.paths import app_paths
     from getthatvid.services.applog import JobLogs, set_level, setup_logging, startup_fields
     from getthatvid.services.crashlog import install_crash_logging
@@ -223,6 +235,13 @@ def run_gui(initial_url: str | None = None) -> int:
     watcher.link_copied.connect(link_copied)
 
     def on_message(url: str) -> None:
+        if url == QUIT:
+            window.quitting = True  # close for real, not to the tray
+            app.quit()
+            # Qt ignores quit() until app.exec() runs, which is after the welcome dialog.
+            if (dialog := app.activeModalWidget()) is not None:
+                dialog.close()
+            return
         window.bring_to_front()
         if url:
             window.open_url(url)
@@ -242,13 +261,15 @@ def run_gui(initial_url: str | None = None) -> int:
     if needs_first_run(settings):
         welcome = FirstRunDialog(settings, window, preview_theme=themes.apply)
         welcome.exec()  # closing it counts as "Get started" (crash reports stay off)
-        prefs.apply(welcome.settings())
+        if not window.quitting:
+            prefs.apply(welcome.settings())
     queue.taskbar = TaskbarProgress(int(window.winId()))
     queue._totals(overall(model.rows))
     if initial_url:
         window.open_url(initial_url)
     try:
-        return app.exec()
+        # Asked to quit during the welcome dialog: only that dialog's loop has ended.
+        return 0 if window.quitting else app.exec()
     finally:
         scheduler.shutdown()  # running downloads are saved as paused
         if tray is not None:
